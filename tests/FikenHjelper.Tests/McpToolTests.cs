@@ -624,7 +624,7 @@ public sealed class McpStdioEndToEndTests : IDisposable
                      "suggest_accounting_and_projects", "preview_purchase_draft", "create_purchase_draft",
                      "attach_document_to_purchase_draft",
                      "get_budget_status", "explain_project_variance", "find_accounting_anomalies",
-                     "inspect_transaction", "inspect_contact_ledger"
+                     "inspect_transaction", "inspect_contact_ledger", "get_grant_status"
                  })
         {
             Assert.Contains(expected, names);
