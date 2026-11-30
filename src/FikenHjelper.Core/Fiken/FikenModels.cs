@@ -21,7 +21,9 @@ public sealed record FikenContact(
     [property: JsonPropertyName("supplier")] bool Supplier,
     [property: JsonPropertyName("inactive")] bool Inactive,
     [property: JsonPropertyName("daysUntilInvoicingDueDate")] int? DaysUntilInvoicingDueDate,
-    [property: JsonPropertyName("groups")] IReadOnlyList<string>? Groups);
+    [property: JsonPropertyName("groups")] IReadOnlyList<string>? Groups,
+    [property: JsonPropertyName("supplierNumber")] int? SupplierNumber = null,
+    [property: JsonPropertyName("supplierAccountCode")] string? SupplierAccountCode = null);
 
 public sealed record FikenCreateContactRequest(
     [property: JsonPropertyName("name")] string Name,
@@ -99,7 +101,18 @@ public sealed record FikenJournalEntry(
     [property: JsonPropertyName("journalEntryNumber")] int? JournalEntryNumber,
     [property: JsonPropertyName("description")] string? Description,
     [property: JsonPropertyName("date")] string? Date,
-    [property: JsonPropertyName("lines")] IReadOnlyList<FikenJournalEntryLine>? Lines);
+    [property: JsonPropertyName("lines")] IReadOnlyList<FikenJournalEntryLine>? Lines,
+    [property: JsonPropertyName("deleted")] bool Deleted = false,
+    [property: JsonPropertyName("attachments")] IReadOnlyList<FikenAttachment>? Attachments = null);
+
+public sealed record FikenTransaction(
+    [property: JsonPropertyName("transactionId")] long TransactionId,
+    [property: JsonPropertyName("createdDate")] string? CreatedDate,
+    [property: JsonPropertyName("lastModifiedDate")] string? LastModifiedDate,
+    [property: JsonPropertyName("description")] string? Description,
+    [property: JsonPropertyName("type")] string? Type,
+    [property: JsonPropertyName("entries")] IReadOnlyList<FikenJournalEntry>? Entries,
+    [property: JsonPropertyName("deleted")] bool Deleted = false);
 
 /// <summary>Kundefaktura fra <c>GET /invoices</c>. Beløp i øre.</summary>
 public sealed record FikenInvoice(

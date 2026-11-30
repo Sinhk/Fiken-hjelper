@@ -16,6 +16,9 @@ public sealed class FikenLookups(IFikenPurchasingClient purchasing, IFikenClient
     public Task<IReadOnlyList<FikenProject>> GetProjectsAsync(string slug, CancellationToken ct, bool refresh = false) =>
         cache.GetOrFetchAsync($"projects:{slug}", refresh, () => fiken.GetProjectsAsync(slug, completed: null, ct), ct);
 
+    public Task<IReadOnlyList<FikenContact>> GetContactsAsync(string slug, CancellationToken ct, bool refresh = false) =>
+        cache.GetOrFetchAsync($"mcp:contacts:{slug}", refresh, () => purchasing.GetContactsAsync(slug, ct: ct), ct);
+
     public Task<IReadOnlyList<FikenContact>> GetSuppliersAsync(string slug, CancellationToken ct, bool refresh = false) =>
         cache.GetOrFetchAsync($"mcp:suppliers:{slug}", refresh, () => purchasing.GetSuppliersAsync(slug, ct: ct), ct);
 }

@@ -27,6 +27,7 @@ public static class McpInstructions
 
         Budsjett og kontroll: get_budget_status, explain_project_variance og find_accounting_anomalies gir tall til styremøter.
         Budsjettfortegn: inntekt positiv, kostnad negativ; positivt avvik er gunstig.
+        Oppgjør og reskontro: inspect_transaction og inspect_contact_ledger viser alle posteringslinjer (inkludert 1500/2400/1920), betalinger og motregning mellom salg og kjøp på samme kontakt.
         """;
 }
 

@@ -69,7 +69,9 @@ public sealed record FikenPayment(
     [property: JsonPropertyName("date")] string? Date,
     [property: JsonPropertyName("amount")] long? Amount,
     [property: JsonPropertyName("amountInNok")] long? AmountInNok = null,
-    [property: JsonPropertyName("currency")] string? Currency = null);
+    [property: JsonPropertyName("currency")] string? Currency = null,
+    [property: JsonPropertyName("account")] string? Account = null,
+    [property: JsonPropertyName("fee")] long? Fee = null);
 
 public sealed record FikenPurchase(
     [property: JsonPropertyName("purchaseId")] long PurchaseId,
@@ -88,7 +90,8 @@ public sealed record FikenPurchase(
     [property: JsonPropertyName("settled")] bool Settled,
     [property: JsonPropertyName("project")]
     [property: JsonConverter(typeof(FikenProjectRefListConverter))]
-    IReadOnlyList<FikenProjectRef>? Projects = null)
+    IReadOnlyList<FikenProjectRef>? Projects = null,
+    [property: JsonPropertyName("settledDate")] string? SettledDate = null)
 {
     /// <summary>Brutto i øre (sum av netto + mva på linjene).</summary>
     public long GrossAmount => (Lines ?? []).Sum(l => (l.NetPrice ?? 0) + (l.Vat ?? 0));
@@ -114,7 +117,11 @@ public sealed record FikenSale(
     [property: JsonPropertyName("kid")] string? Kid = null,
     [property: JsonPropertyName("project")]
     [property: JsonConverter(typeof(FikenProjectRefListConverter))]
-    IReadOnlyList<FikenProjectRef>? Projects = null);
+    IReadOnlyList<FikenProjectRef>? Projects = null,
+    [property: JsonPropertyName("transactionId")] long? TransactionId = null,
+    [property: JsonPropertyName("salePayments")] IReadOnlyList<FikenPayment>? SalePayments = null,
+    [property: JsonPropertyName("lines")] IReadOnlyList<FikenOrderLine>? Lines = null,
+    [property: JsonPropertyName("settledDate")] string? SettledDate = null);
 
 public sealed record FikenPurchaseDraftLineRequest(
     [property: JsonPropertyName("text")] string Text,

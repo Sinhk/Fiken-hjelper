@@ -160,4 +160,118 @@ public sealed class FikenPurchasingClientTests
             client.DownloadDocumentAsync("https://api.fiken.no/api/v2/files/big.pdf", 1024, TestContext.Current.CancellationToken));
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, ex.StatusCode);
     }
+
+    [Fact]
+    public async Task LedgerReadEndpoints_ParseLedgerFieldsAndSendExpectedQueries()
+    {
+        using var api = new FakeFikenApi();
+        api.Get("companies/test-as/transactions/700", """
+            {
+              "transactionId": 700,
+              "createdDate": "2026-06-01",
+              "lastModifiedDate": "2026-06-02",
+              "description": "Kjøp motregnet",
+              "type": "Kjøp",
+              "deleted": false,
+              "entries": [
+                {
+                  "journalEntryId": 701,
+                  "transactionId": 700,
+                  "transactionType": "Kjøp",
+                  "journalEntryNumber": 45,
+                  "description": "Arrangørutbetaling",
+                  "date": "2026-06-01",
+                  "deleted": false,
+                  "attachments": [{"uuid":"att-1","filename":"bilag.pdf","type":"invoice"}],
+                  "lines": [
+                    {"amount": 50000, "account": "6760", "projectId": [7]},
+                    {"amount": -50000, "account": "2400:20010"}
+                  ]
+                }
+              ]
+            }
+            """)
+            .Get("companies/test-as/journalEntries/701", """
+            {
+              "journalEntryId": 701,
+              "transactionId": 700,
+              "transactionType": "Kjøp",
+              "journalEntryNumber": 45,
+              "description": "Arrangørutbetaling",
+              "date": "2026-06-01",
+              "deleted": true,
+              "lines": [{"amount": 50000, "account": "6760"}]
+            }
+            """)
+            .Get("companies/test-as/purchases/88", """
+            {
+              "purchaseId": 88,
+              "transactionId": 700,
+              "identifier": "ARR-1",
+              "date": "2026-06-01",
+              "kind": "supplier",
+              "paid": true,
+              "settled": true,
+              "settledDate": "2026-06-10",
+              "currency": "NOK",
+              "deleted": false,
+              "supplier": {"contactId": 50, "name": "Nordfjord speidergruppe", "customer": true, "supplier": true, "inactive": false, "supplierNumber": 20010, "supplierAccountCode": "2400:20010"},
+              "lines": [{"description": "Utbetaling", "netPrice": 50000, "vat": 0, "account": "6760", "vatType": "NONE"}],
+              "payments": [{"paymentId": 901, "date": "2026-06-10", "amount": 50000, "account": "1920:10001", "fee": 250}]
+            }
+            """)
+            .Get("companies/test-as/sales/99", """
+            {
+              "saleId": 99,
+              "transactionId": 710,
+              "saleNumber": "S-12",
+              "date": "2026-06-01",
+              "dueDate": "2026-06-15",
+              "kind": "invoice",
+              "netAmount": 80000,
+              "vatAmount": 0,
+              "settled": true,
+              "settledDate": "2026-06-10",
+              "outstandingBalance": 0,
+              "totalPaid": 80000,
+              "deleted": false,
+              "customer": {"contactId": 50, "name": "Nordfjord speidergruppe", "customerAccountCode": "1500:20010", "customer": true, "supplier": true, "inactive": false},
+              "salePayments": [{"paymentId": 902, "date": "2026-06-10", "amount": 80000, "account": "2400:20010"}]
+            }
+            """)
+            .Get("companies/test-as/sales", "[]")
+            .Get("companies/test-as/contacts", """[{"contactId": 50, "name": "Nordfjord speidergruppe", "customerAccountCode": "1500:20010", "supplierAccountCode": "2400:20010", "customer": true, "supplier": true, "inactive": false}]""");
+
+        var client = api.CreateClient();
+        var ct = TestContext.Current.CancellationToken;
+
+        var tx = await client.GetTransactionAsync("test-as", 700, ct);
+        var entry = await client.GetJournalEntryAsync("test-as", 701, ct);
+        var purchase = await client.GetPurchaseAsync("test-as", 88, ct);
+        var sale = await client.GetSaleAsync("test-as", 99, ct);
+        await client.GetSalesAsync("test-as", settled: false, dateFrom: new DateOnly(2026, 1, 1), contactId: 50, dateTo: new DateOnly(2026, 12, 31), ct: ct);
+        var contacts = await client.GetContactsAsync("test-as", name: "Nordfjord", ct: ct);
+
+        Assert.Equal("Kjøp", tx.Type);
+        Assert.False(tx.Deleted);
+        var txEntry = Assert.Single(tx.Entries!);
+        Assert.Equal("bilag.pdf", Assert.Single(txEntry.Attachments!).Filename);
+
+        Assert.True(entry.Deleted);
+        Assert.Equal("2026-06-10", purchase.SettledDate);
+        Assert.Equal("2400:20010", purchase.Supplier!.SupplierAccountCode);
+        Assert.Equal("1920:10001", Assert.Single(purchase.Payments!).Account);
+        Assert.Equal(250, purchase.Payments![0].Fee);
+
+        Assert.Equal(710, sale.TransactionId);
+        Assert.Equal("2026-06-10", sale.SettledDate);
+        Assert.Equal("2400:20010", Assert.Single(sale.SalePayments!).Account);
+
+        var contact = Assert.Single(contacts);
+        Assert.Equal("2400:20010", contact.SupplierAccountCode);
+
+        var urls = api.Calls.Select(c => Uri.UnescapeDataString(c.PathAndQuery)).ToList();
+        Assert.Contains(urls, u => u.Contains("/sales?settled=false&dateGe=2026-01-01&dateLe=2026-12-31&contactId=50"));
+        Assert.Contains(urls, u => u.Contains("/contacts?inactive=false&name=Nordfjord"));
+    }
 }
