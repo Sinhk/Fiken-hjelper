@@ -23,7 +23,7 @@ public static class McpInstructions
         2. suggest_accounting_and_projects viser hvilke kontoer og prosjekter leverandøren er ført på før, og aktive prosjekter
            med budsjettposter. Fordel gjerne på flere linjer/prosjekter når fakturaen gjelder flere arrangementer.
         3. Foreslå konto og prosjekt per linje, forklar kort hvorfor, og la brukeren justere.
-        4. preview_purchase_draft → brukeren bekrefter → create_purchase_draft.
+        4. preview_purchase_draft → brukeren bekrefter → create_purchase_draft. Flere innboksdokumenter kan legges ved samtidig via inboxDocumentIds i preview_purchase_draft eller attach_document_to_purchase_draft.
 
         Budsjett og kontroll: get_budget_status, explain_project_variance og find_accounting_anomalies gir tall til styremøter.
         Budsjettfortegn: inntekt positiv, kostnad negativ; positivt avvik er gunstig.

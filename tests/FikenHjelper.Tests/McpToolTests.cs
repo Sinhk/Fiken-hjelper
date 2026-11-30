@@ -2,6 +2,7 @@ using System.IO.Pipelines;
 using System.Text.Json;
 using FikenHjelper.Core.Budgeting;
 using FikenHjelper.Core.Fiken;
+using FikenHjelper.Core.Purchasing;
 using FikenHjelper.Mcp;
 using FikenHjelper.Mcp.Safety;
 using FikenHjelper.Mcp.Services;
@@ -18,6 +19,7 @@ public sealed class McpPurchaseFlowTests : IDisposable
     private readonly FakeFikenApi _api = new();
     private readonly ManualTimeProvider _time = new(new DateTimeOffset(2026, 11, 24, 10, 0, 0, TimeSpan.Zero));
     private bool _inboxUsed;
+    private bool _secondInboxUsed;
 
     private PurchaseTools CreateTools(
         bool testCompany = true,
@@ -34,6 +36,8 @@ public sealed class McpPurchaseFlowTests : IDisposable
             .Get("companies/test-as/purchases/drafts", "[]")
             .On(HttpMethod.Get, "companies/test-as/inbox/11", (_, _) => FakeFikenApi.Json(
                 $$"""{"documentId":11,"name":"Faktura Rema","filename":"rema.pdf","status":{{(inboxAlreadyUsed || _inboxUsed ? "true" : "false")}}}"""))
+            .On(HttpMethod.Get, "companies/test-as/inbox/12", (_, _) => FakeFikenApi.Json(
+                $$"""{"documentId":12,"name":"Flybillett","filename":"fly.pdf","status":{{(_secondInboxUsed ? "true" : "false")}}}"""))
             .On(HttpMethod.Post, "companies/test-as/purchases/drafts", (_, _) =>
                 FakeFikenApi.Created("https://api.fiken.no/api/v2/companies/test-as/purchases/drafts/99"))
             .On(HttpMethod.Post, "companies/test-as/purchases/drafts/99/attachments", (_, _) =>
@@ -366,6 +370,150 @@ public sealed class McpPurchaseFlowTests : IDisposable
         Assert.DoesNotContain(_api.Calls, c => c.Method == HttpMethod.Post);
     }
 
+    [Fact]
+    public async Task PreviewThenCreate_WithMultipleInboxDocuments_AttachesAllSequentially()
+    {
+        var tools = CreateTools(testCompany: false, allowList: "test-as");
+        var preview = ToJson(await tools.PreviewPurchaseDraft(
+            Lines(),
+            inboxDocumentIds: [11, 12],
+            supplierContactId: 42,
+            issueDate: "2026-11-20",
+            ct: TestContext.Current.CancellationToken));
+
+        Assert.True(preview.GetProperty("valid").GetBoolean());
+        Assert.Equal(2, preview.GetProperty("attachments").GetArrayLength());
+        var summary = preview.GetProperty("summary").GetString()!;
+        Assert.Contains("vedlegg (2)", summary);
+        Assert.Contains("Faktura Rema", summary);
+        Assert.Contains("Flybillett", summary);
+
+        var token = preview.GetProperty("confirmationToken").GetString()!;
+        var (result, dialog) = await CreateViaClientWithElicitationAsync(tools, token, () => Answer("accept", confirm: true));
+
+        Assert.NotEqual(true, result.IsError);
+        Assert.Contains("Faktura Rema", dialog!);
+        Assert.Contains("Flybillett", dialog!);
+
+        var posts = _api.Calls.Where(c => c.Method == HttpMethod.Post).ToList();
+        Assert.Equal(3, posts.Count);
+        Assert.Equal("/api/v2/companies/test-as/purchases/drafts", posts[0].PathAndQuery);
+        Assert.Equal("/api/v2/companies/test-as/purchases/drafts/99/attachments?inboxDocumentId=11", posts[1].PathAndQuery);
+        Assert.Equal("/api/v2/companies/test-as/purchases/drafts/99/attachments?inboxDocumentId=12", posts[2].PathAndQuery);
+    }
+
+    [Fact]
+    public async Task PreviewPurchaseDraft_DeduplicatesInboxDocumentIds()
+    {
+        var tools = CreateTools();
+        var preview = ToJson(await tools.PreviewPurchaseDraft(
+            Lines(),
+            inboxDocumentId: 11,
+            inboxDocumentIds: [11, 12, 11],
+            supplierContactId: 42,
+            issueDate: "2026-11-20",
+            ct: TestContext.Current.CancellationToken));
+
+        Assert.True(preview.GetProperty("valid").GetBoolean());
+        Assert.Equal(2, preview.GetProperty("attachments").GetArrayLength());
+        Assert.Single(_api.Calls, c => c.PathAndQuery.Contains("inbox/11"));
+        Assert.Single(_api.Calls, c => c.PathAndQuery.Contains("inbox/12"));
+    }
+
+    [Fact]
+    public async Task CreatePurchaseDraft_WhenOneAttachmentFails_ReportsPartialResultAndDoesNotRecreateDraft()
+    {
+        var tools = CreateTools();
+        _api.On(HttpMethod.Post, "companies/test-as/purchases/drafts/99/attachments", (req, _) =>
+        {
+            if (req.RequestUri!.Query.Contains("inboxDocumentId=12"))
+            {
+                return FakeFikenApi.Json("""{"error":"feil"}""", System.Net.HttpStatusCode.BadRequest);
+            }
+
+            return FakeFikenApi.Created("https://api.fiken.no/api/v2/companies/test-as/purchases/drafts/99/attachments/x");
+        });
+
+        var preview = ToJson(await tools.PreviewPurchaseDraft(
+            Lines(),
+            inboxDocumentIds: [11, 12],
+            supplierContactId: 42,
+            issueDate: "2026-11-20",
+            ct: TestContext.Current.CancellationToken));
+
+        var created = ToJson(await tools.CreatePurchaseDraft(
+            preview.GetProperty("confirmationToken").GetString()!,
+            ct: TestContext.Current.CancellationToken));
+
+        Assert.True(created.GetProperty("created").GetBoolean());
+        Assert.Equal(99, created.GetProperty("draftId").GetInt64());
+        Assert.Contains("1 av 2 vedlegg", created.GetProperty("attachment").GetString());
+        Assert.Single(created.GetProperty("attachments").GetProperty("attached").EnumerateArray());
+        Assert.Single(created.GetProperty("attachments").GetProperty("failed").EnumerateArray());
+        Assert.Single(_api.Calls, c => c.Method == HttpMethod.Post && c.PathAndQuery.EndsWith("/purchases/drafts", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CreatePurchaseDraft_WhenSecondDocumentUsedSincePreview_AbortsBeforeCreating()
+    {
+        var tools = CreateTools();
+        var preview = ToJson(await tools.PreviewPurchaseDraft(
+            Lines(),
+            inboxDocumentIds: [11, 12],
+            supplierContactId: 42,
+            issueDate: "2026-11-20",
+            ct: TestContext.Current.CancellationToken));
+        Assert.True(preview.GetProperty("valid").GetBoolean());
+
+        _secondInboxUsed = true;
+
+        var ex = await Assert.ThrowsAsync<McpException>(() => tools.CreatePurchaseDraft(
+            preview.GetProperty("confirmationToken").GetString()!,
+            ct: TestContext.Current.CancellationToken));
+        Assert.Contains("Innboksdokument 12", ex.Message);
+        Assert.DoesNotContain(_api.Calls, c => c.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task AttachDocumentToPurchaseDraft_SupportsMultipleInboxDocumentsInOneConfirmation()
+    {
+        var tools = CreateTools();
+        _api.Get("companies/test-as/purchases/drafts",
+            """[{"draftId":99,"invoiceNumber":"F-1","contact":{"contactId":42,"name":"Rema","customer":false,"supplier":true,"inactive":false},"paid":false,"lines":[{"text":"Mat","gross":100000}]}]""");
+
+        var result = ToJson(await tools.AttachDocumentToPurchaseDraft(
+            99,
+            inboxDocumentIds: [11, 12],
+            ct: TestContext.Current.CancellationToken));
+
+        Assert.True(result.GetProperty("attached").GetBoolean());
+        Assert.Contains("2 vedlegg", result.GetProperty("message").GetString());
+        Assert.Equal(2, result.GetProperty("documents").GetArrayLength());
+        Assert.Equal(0, result.GetProperty("failed").GetArrayLength());
+        var posts = _api.Calls.Where(c => c.Method == HttpMethod.Post).ToList();
+        Assert.Equal(2, posts.Count);
+        Assert.Equal("/api/v2/companies/test-as/purchases/drafts/99/attachments?inboxDocumentId=11", posts[0].PathAndQuery);
+        Assert.Equal("/api/v2/companies/test-as/purchases/drafts/99/attachments?inboxDocumentId=12", posts[1].PathAndQuery);
+    }
+
+    [Fact]
+    public async Task PreviewPurchaseDraft_TooManyAttachments_ReturnsValidationErrorWithoutFetchingInboxDocs()
+    {
+        var tools = CreateTools();
+        var ids = Enumerable.Range(100, PurchaseDraftValidator.MaxAttachments + 1).Select(i => (long)i).ToArray();
+
+        var preview = ToJson(await tools.PreviewPurchaseDraft(
+            Lines(),
+            inboxDocumentIds: ids,
+            supplierContactId: 42,
+            issueDate: "2026-11-20",
+            ct: TestContext.Current.CancellationToken));
+
+        Assert.False(preview.GetProperty("valid").GetBoolean());
+        Assert.Contains(preview.GetProperty("errors").EnumerateArray(), e => e.GetString()!.Contains("For mange vedlegg"));
+        Assert.DoesNotContain(_api.Calls, c => c.PathAndQuery.Contains("/inbox/", StringComparison.Ordinal));
+    }
+
     public void Dispose() => _api.Dispose();
 }
 
@@ -389,8 +537,8 @@ public sealed class McpSafetyTests
     {
         var store = new PendingDraftStore(TimeProvider.System);
         var request = new FikenPurchaseDraftRequest(null, null, null, null, "NOK", null, []);
-        var (a, _) = store.Add("x", request, null, "s");
-        var (b, _) = store.Add("x", request, null, "s");
+        var (a, _) = store.Add("x", request, [], "s");
+        var (b, _) = store.Add("x", request, [], "s");
 
         Assert.NotEqual(a, b);
         Assert.True(a.Length >= 20);

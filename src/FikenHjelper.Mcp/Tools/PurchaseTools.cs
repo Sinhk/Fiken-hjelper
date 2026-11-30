@@ -176,6 +176,7 @@ public sealed class PurchaseTools(
     public Task<object> PreviewPurchaseDraft(
         [Description("Linjer med tekst, kostnadskonto, beløp i kr (brutto) og eventuelt prosjekt per linje.")] PurchaseLineArgument[] lines,
         [Description("Innboksdokument som skal legges ved (fra list_inbox_documents).")] long? inboxDocumentId = null,
+        [Description("Flere innboksdokumenter som skal legges ved (fra list_inbox_documents), f.eks. flere kvitteringer på samme refusjon.")] long[]? inboxDocumentIds = null,
         [Description("EHF-dokument som skal legges ved (fra list_ehf_documents). Leverandør, fakturanr., datoer og KID hentes derfra hvis de ikke oppgis.")] long? ehfDocumentId = null,
         [Description("Leverandørens contactId i Fiken. Utelat hvis leverandøren ikke finnes (velges da i Fiken).")] long? supplierContactId = null,
         [Description("Leverandørens fakturanummer.")] string? invoiceNumber = null,
@@ -184,19 +185,24 @@ public sealed class PurchaseTools(
         [Description("KID-nummer.")] string? kid = null,
         CancellationToken ct = default) => ToolSupport.Run<object>(async () =>
     {
-        if (inboxDocumentId.HasValue && ehfDocumentId.HasValue)
-        {
-            throw new ArgumentException("Oppgi bare én av inboxDocumentId og ehfDocumentId.");
-        }
+        var sources = NormalizeSources(inboxDocumentId, inboxDocumentIds, ehfDocumentId);
 
         var slug = await context.GetCompanySlugAsync(ct);
         var today = ToolSupport.Today(time);
-        var source = inboxDocumentId is { } inboxId ? PurchaseDocumentSource.Inbox(inboxId)
-            : ehfDocumentId is { } ehfId ? PurchaseDocumentSource.Ehf(ehfId)
-            : null;
 
         var ehf = ehfDocumentId is { } e ? await purchasing.GetEhfDocumentAsync(slug, e, ct) : null;
-        var inbox = inboxDocumentId is { } i ? await purchasing.GetInboxDocumentAsync(slug, i, ct) : null;
+        var inboxDocs = new List<FikenInboxDocument>();
+        if (sources.Count <= PurchaseDraftValidator.MaxAttachments)
+        {
+            foreach (var source in sources)
+            {
+                if (source.InboxDocumentId is { } id)
+                {
+                    inboxDocs.Add(await purchasing.GetInboxDocumentAsync(slug, id, ct));
+                }
+            }
+        }
+
         var contactId = supplierContactId ?? ehf?.SupplierContactId;
         FikenContact? supplier = null;
         if (contactId is { } cid)
@@ -219,7 +225,7 @@ public sealed class PurchaseTools(
         var drafts = await purchasing.GetPurchaseDraftsAsync(slug, ct);
 
         var input = new PurchaseDraftInput(
-            source,
+            sources,
             supplierContactId,
             invoiceNumber,
             ToolSupport.ParseDate(issueDate, nameof(issueDate)),
@@ -228,12 +234,14 @@ public sealed class PurchaseTools(
             (lines ?? []).Select(l => new PurchaseDraftLineInput(l.Text, l.Account, l.AmountKr, l.ProjectId)).ToList());
         var validation = PurchaseDraftValidator.Validate(
             input,
-            new PurchaseDraftContext(accounts, projects, drafts, supplierPurchases, supplier, ehf, inbox, mcpSettings.PurchaseVatType, today));
+            new PurchaseDraftContext(accounts, projects, drafts, supplierPurchases, supplier, ehf, inboxDocs, mcpSettings.PurchaseVatType, today));
 
         var company = await context.GetActiveCompanyAsync(ct);
         var decision = WriteGuard.Decide(company, mcpSettings.AllowedDraftCompanies);
         var accountNames = accounts.GroupBy(a => a.Code).ToDictionary(g => g.Key, g => g.First().Name);
         var projectNames = projects.GroupBy(p => p.ProjectId).ToDictionary(g => g.Key, g => g.First().Name);
+        var inboxNames = inboxDocs.ToDictionary(d => d.DocumentId, d => d.Name ?? d.Filename);
+        var attachmentLabels = sources.Select(s => FormatSourceLabel(s, inboxNames, ehf)).ToList();
 
         var summaryLines = (validation.Request?.Lines ?? []).Select(l => new
         {
@@ -248,13 +256,13 @@ public sealed class PurchaseTools(
 
         var summary = validation.Request is null
             ? null
-            : BuildSummary(company, supplier, validation.Request, source, validation.TotalKr, accountNames, projectNames, validation.Warnings);
+            : BuildSummary(company, supplier, validation.Request, attachmentLabels, validation.TotalKr, accountNames, projectNames, validation.Warnings);
 
         string? token = null;
         DateTimeOffset? expiresAt = null;
         if (validation.IsValid && decision.Allowed)
         {
-            (token, expiresAt) = pendingDrafts.Add(slug, validation.Request!, source, summary!);
+            (token, expiresAt) = pendingDrafts.Add(slug, validation.Request!, sources, summary!);
         }
 
         return new
@@ -270,7 +278,14 @@ public sealed class PurchaseTools(
             issueDate = validation.Request?.InvoiceIssueDate,
             dueDate = validation.Request?.DueDate,
             kid = validation.Request?.Kid,
-            attachment = source?.ToString(),
+            attachment = attachmentLabels.Count == 0 ? null : string.Join(", ", attachmentLabels),
+            attachments = sources.Select(s => new
+            {
+                type = s.InboxDocumentId.HasValue ? "inbox" : "ehf",
+                s.InboxDocumentId,
+                s.EhfDocumentId,
+                name = GetSourceName(s, inboxNames, ehf)
+            }).ToList(),
             paid = false,
             lines = summaryLines,
             totalKr = validation.TotalKr,
@@ -286,7 +301,7 @@ public sealed class PurchaseTools(
     });
 
     [McpServerTool(Name = "create_purchase_draft", Title = "Opprett kjøpsutkast", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true)]
-    [Description("Oppretter kjøpsutkastet som ble forhåndsvist med preview_purchase_draft, og legger ved bilaget. Krever confirmationToken fra forhåndsvisningen og at brukeren har bekreftet. Utkastet blir IKKE bokført eller betalt.")]
+    [Description("Oppretter kjøpsutkastet som ble forhåndsvist med preview_purchase_draft, og legger ved bilaget eller bilagene. Krever confirmationToken fra forhåndsvisningen og at brukeren har bekreftet. Utkastet blir IKKE bokført eller betalt.")]
     public Task<object> CreatePurchaseDraft(
         [Description("Token fra preview_purchase_draft (kan brukes én gang, gyldig i 15 min).")] string confirmationToken,
         McpServer? server = null,
@@ -314,8 +329,8 @@ public sealed class PurchaseTools(
         // Skrivevern + bekreftelse direkte fra brukeren (elicitation) med oppsummeringen fra forhåndsvisningen.
         await writeGuard.EnsureAllowedAndConfirmedAsync(server, $"Opprette dette kjøpsutkastet i Fiken?\n\n{pending.Summary}", ct);
 
-        // Bilaget kan ha blitt brukt i Fiken eller Web siden forhåndsvisningen.
-        await EnsureSourceStillUnusedAsync(slug, pending.Source, sincePreview: true, ct);
+        // Bilag kan ha blitt brukt i Fiken eller Web siden forhåndsvisningen.
+        await EnsureSourcesStillUnusedAsync(slug, pending.Sources, sincePreview: true, ct);
 
         CreatedResourceResult created;
         try
@@ -327,29 +342,22 @@ public sealed class PurchaseTools(
             throw new McpException(
                 "Fiken svarte ikke på opprettelsen. Utkastet kan likevel være opprettet: sjekk list_purchase_drafts før du prøver på nytt.", ex);
         }
+
+        var attached = new List<string>();
+        var failed = new List<object>();
         string attachmentStatus;
-        if (pending.Source is null)
+        if (pending.Sources.Count == 0)
         {
             attachmentStatus = "Ingen vedlegg valgt.";
         }
         else if (created.Id is not { } draftId)
         {
-            attachmentStatus = $"Utkastet ble opprettet, men Fiken returnerte ingen id, så {pending.Source} ble ikke lagt ved. Legg ved bilaget i Fiken.";
+            attachmentStatus = $"Utkastet ble opprettet, men Fiken returnerte ingen id, så {string.Join(", ", pending.Sources)} ikke ble lagt ved. Legg ved bilagene i Fiken.";
         }
         else
         {
-            try
-            {
-                await purchasing.AttachDocumentToPurchaseDraftAsync(slug, draftId, pending.Source, ct);
-                attachmentStatus = $"{pending.Source} er lagt ved og markert som brukt i Fiken.";
-            }
-            catch (Exception ex) when (ex is FikenApiException or HttpRequestException or TaskCanceledException or TimeoutException)
-            {
-                // Utkastet finnes uansett. Ikke kast videre, ellers ser det ut som om ingenting ble opprettet.
-                var reason = ex is FikenApiException ? ex.Message : "Fiken svarte ikke";
-                attachmentStatus = $"Utkast {draftId} ble opprettet, men vedlegget feilet: {reason}. Ikke opprett utkastet på nytt. " +
-                                   "Prøv attach_document_to_purchase_draft, eller legg ved i Fiken.";
-            }
+            (attached, failed) = await AttachSourcesAsync(slug, draftId, pending.Sources, ct);
+            attachmentStatus = BuildAttachmentResultMessage(draftId, pending.Sources.Count, attached, failed, createdDraft: true);
         }
 
         return new
@@ -357,25 +365,32 @@ public sealed class PurchaseTools(
             created = true,
             draftId = created.Id,
             attachment = attachmentStatus,
+            attachments = new { attached, failed },
             pending.Summary,
             reminder = "Utkastet er ikke bokført eller betalt. Kontroller det i Fiken (Kjøp → Utkast) og bokfør derfra."
         };
     });
 
     [McpServerTool(Name = "attach_document_to_purchase_draft", Title = "Legg ved bilag på kjøpsutkast", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true)]
-    [Description("Legger et innboks- eller EHF-dokument ved et eksisterende kjøpsutkast (f.eks. hvis vedlegget feilet i create_purchase_draft). Dokumentet markeres som brukt i Fiken. Spør brukeren først.")]
+    [Description("Legger ett eller flere innboks- eller EHF-dokumenter ved et eksisterende kjøpsutkast (f.eks. hvis vedlegg feilet i create_purchase_draft, eller for å legge ved flere kvitteringer). Dokumentene markeres som brukt i Fiken. Spør brukeren først.")]
     public Task<object> AttachDocumentToPurchaseDraft(
         [Description("Kjøpsutkastets draftId.")] long draftId,
         [Description("Innboksdokument som skal legges ved.")] long? inboxDocumentId = null,
+        [Description("Flere innboksdokumenter som skal legges ved på samme utkast.")] long[]? inboxDocumentIds = null,
         [Description("EHF-dokument som skal legges ved.")] long? ehfDocumentId = null,
         McpServer? server = null,
         CancellationToken ct = default) => ToolSupport.Run<object>(async () =>
     {
         await writeGuard.EnsureAllowedAsync(ct);
-        var source = new PurchaseDocumentSource(inboxDocumentId, ehfDocumentId);
-        if (!source.IsValid)
+        var sources = NormalizeSources(inboxDocumentId, inboxDocumentIds, ehfDocumentId);
+        if (sources.Count == 0)
         {
-            throw new ArgumentException("Oppgi nøyaktig én av inboxDocumentId og ehfDocumentId.");
+            throw new ArgumentException("Oppgi minst ett innboks- eller EHF-dokument.");
+        }
+
+        if (sources.Count > PurchaseDraftValidator.MaxAttachments)
+        {
+            throw new ArgumentException($"For mange vedlegg (maks {PurchaseDraftValidator.MaxAttachments}).");
         }
 
         var slug = await context.GetCompanySlugAsync(ct);
@@ -383,46 +398,188 @@ public sealed class PurchaseTools(
         var draft = drafts.FirstOrDefault(d => d.DraftId == draftId)
             ?? throw new McpException($"Fant ikke kjøpsutkast {draftId}. Vedlegg kan bare legges på kjøpsutkast.");
 
-        var documentName = await EnsureSourceStillUnusedAsync(slug, source, sincePreview: false, ct);
+        var labels = await EnsureSourcesStillUnusedAsync(slug, sources, sincePreview: false, ct);
         var company = await context.GetActiveCompanyAsync(ct);
         var nb = CultureInfo.GetCultureInfo("nb-NO");
+        var promptDocText = sources.Count == 1
+            ? labels[0]
+            : $"{sources.Count} vedlegg ({string.Join(", ", labels)})";
         await writeGuard.EnsureAllowedAndConfirmedAsync(
             server,
-            $"Legge {source} («{documentName}») ved kjøpsutkast {draftId} i «{company.Name ?? company.Slug}»?\n" +
+            $"Legge {promptDocText} ved kjøpsutkast {draftId} i «{company.Name ?? company.Slug}»?\n" +
             $"Utkastet: {draft.Contact?.Name ?? "uten leverandør"}, fakturanr. {draft.InvoiceNumber ?? "–"}, " +
-            $"totalt {(draft.GrossAmount / 100m).ToString("N2", nb)} kr. Dokumentet markeres som brukt i Fiken.",
+            $"totalt {(draft.GrossAmount / 100m).ToString("N2", nb)} kr. {(sources.Count == 1 ? "Dokumentet" : "Dokumentene")} markeres som brukt i Fiken.",
             ct);
-        await purchasing.AttachDocumentToPurchaseDraftAsync(slug, draftId, source, ct);
-        return new { attached = true, draftId, document = source.ToString() };
+
+        var (succeeded, failed) = await AttachSourcesAsync(slug, draftId, sources, ct);
+        return new
+        {
+            attached = failed.Count == 0,
+            draftId,
+            message = BuildAttachmentResultMessage(draftId, sources.Count, succeeded, failed, createdDraft: false),
+            document = sources.Count == 1 ? sources[0].ToString() : null,
+            documents = succeeded,
+            failed
+        };
     });
 
-    /// <summary>Stopper hvis dokumentet allerede er brukt som bilag. Returnerer dokumentets navn.</summary>
-    private async Task<string?> EnsureSourceStillUnusedAsync(string slug, PurchaseDocumentSource? source, bool sincePreview, CancellationToken ct)
+    internal static IReadOnlyList<PurchaseDocumentSource> NormalizeSources(
+        long? inboxDocumentId,
+        long[]? inboxDocumentIds,
+        long? ehfDocumentId)
+    {
+        var sources = new List<PurchaseDocumentSource>();
+        if (ehfDocumentId is { } ehfId)
+        {
+            if (ehfId <= 0)
+            {
+                throw new ArgumentException("ehfDocumentId må være et positivt tall.", nameof(ehfDocumentId));
+            }
+
+            sources.Add(PurchaseDocumentSource.Ehf(ehfId));
+        }
+
+        var seenInbox = new HashSet<long>();
+        if (inboxDocumentId is { } singleInboxId)
+        {
+            if (singleInboxId <= 0)
+            {
+                throw new ArgumentException("inboxDocumentId må være et positivt tall.", nameof(inboxDocumentId));
+            }
+
+            if (seenInbox.Add(singleInboxId))
+            {
+                sources.Add(PurchaseDocumentSource.Inbox(singleInboxId));
+            }
+        }
+
+        foreach (var id in inboxDocumentIds ?? [])
+        {
+            if (id <= 0)
+            {
+                throw new ArgumentException("Alle verdier i inboxDocumentIds må være positive tall.", nameof(inboxDocumentIds));
+            }
+
+            if (seenInbox.Add(id))
+            {
+                sources.Add(PurchaseDocumentSource.Inbox(id));
+            }
+        }
+
+        return sources;
+    }
+
+    private async Task<(List<string> Attached, List<object> Failed)> AttachSourcesAsync(
+        string slug,
+        long draftId,
+        IReadOnlyList<PurchaseDocumentSource> sources,
+        CancellationToken ct)
+    {
+        var attached = new List<string>();
+        var failed = new List<object>();
+        foreach (var source in sources)
+        {
+            try
+            {
+                await purchasing.AttachDocumentToPurchaseDraftAsync(slug, draftId, source, ct);
+                attached.Add(source.ToString());
+            }
+            catch (Exception ex) when (ex is FikenApiException or HttpRequestException or TimeoutException
+                || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+            {
+                var reason = ex is FikenApiException ? ex.Message : "Fiken svarte ikke";
+                failed.Add(new { document = source.ToString(), error = reason });
+            }
+        }
+
+        return (attached, failed);
+    }
+
+    private static string BuildAttachmentResultMessage(
+        long draftId,
+        int totalRequested,
+        IReadOnlyList<string> attached,
+        IReadOnlyList<object> failed,
+        bool createdDraft)
+    {
+        if (failed.Count == 0)
+        {
+            return totalRequested == 1
+                ? $"{attached[0]} er lagt ved og markert som brukt i Fiken."
+                : $"{attached.Count} vedlegg ({string.Join(", ", attached)}) er lagt ved og markert som brukt i Fiken.";
+        }
+
+        var prefix = createdDraft
+            ? $"Utkast {draftId} ble opprettet, men "
+            : $"På utkast {draftId} ";
+        if (attached.Count == 0)
+        {
+            return $"{prefix}{(totalRequested == 1 ? "vedlegget feilet" : "alle vedleggene feilet")}. " +
+                   "Ikke opprett utkastet på nytt. Prøv attach_document_to_purchase_draft, eller legg ved i Fiken.";
+        }
+
+        return $"{prefix}{attached.Count} av {totalRequested} vedlegg ble lagt ved ({string.Join(", ", attached)}), " +
+               $"mens {failed.Count} feilet. Ikke opprett utkastet på nytt. Prøv attach_document_to_purchase_draft for resten, eller legg ved i Fiken.";
+    }
+
+    /// <summary>Stopper hvis noen av dokumentene allerede er brukt som bilag. Returnerer lesbare etiketter.</summary>
+    private async Task<List<string>> EnsureSourcesStillUnusedAsync(
+        string slug,
+        IReadOnlyList<PurchaseDocumentSource> sources,
+        bool sincePreview,
+        CancellationToken ct)
     {
         var when = sincePreview ? " siden forhåndsvisningen" : "";
-        if (source?.InboxDocumentId is { } inboxId)
+        var labels = new List<string>(sources.Count);
+        foreach (var source in sources)
         {
-            var doc = await purchasing.GetInboxDocumentAsync(slug, inboxId, ct);
-            if (doc.Status)
+            if (source.InboxDocumentId is { } inboxId)
             {
-                throw new McpException($"Innboksdokument {inboxId} er allerede brukt som bilag{when}. Ingenting er endret; sjekk i Fiken.");
-            }
+                var doc = await purchasing.GetInboxDocumentAsync(slug, inboxId, ct);
+                if (doc.Status)
+                {
+                    throw new McpException($"Innboksdokument {inboxId} er allerede brukt som bilag{when}. Ingenting er endret; sjekk i Fiken.");
+                }
 
-            return doc.Name ?? doc.Filename;
+                var name = doc.Name ?? doc.Filename;
+                labels.Add(string.IsNullOrWhiteSpace(name) ? source.ToString() : $"{source} («{name}»)");
+            }
+            else if (source.EhfDocumentId is { } ehfId)
+            {
+                var ehf = await purchasing.GetEhfDocumentAsync(slug, ehfId, ct);
+                if (!string.Equals(ehf.Status, "unprocessed", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new McpException($"EHF-dokument {ehfId} har status «{ehf.Status}»{when}. Ingenting er endret; sjekk i Fiken.");
+                }
+
+                var name = $"{ehf.SupplierName ?? "ukjent leverandør"}, faktura {ehf.InvoiceNumber ?? "–"}";
+                labels.Add($"{source} («{name}»)");
+            }
         }
 
-        if (source?.EhfDocumentId is { } ehfId)
-        {
-            var ehf = await purchasing.GetEhfDocumentAsync(slug, ehfId, ct);
-            if (!string.Equals(ehf.Status, "unprocessed", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new McpException($"EHF-dokument {ehfId} har status «{ehf.Status}»{when}. Ingenting er endret; sjekk i Fiken.");
-            }
+        return labels;
+    }
 
-            return $"{ehf.SupplierName ?? "ukjent leverandør"}, faktura {ehf.InvoiceNumber ?? "–"}";
+    private static string? GetSourceName(
+        PurchaseDocumentSource source,
+        IReadOnlyDictionary<long, string?> inboxNames,
+        FikenEhfDocument? ehf)
+    {
+        if (source.InboxDocumentId is { } inboxId)
+        {
+            return inboxNames.GetValueOrDefault(inboxId);
         }
 
-        return null;
+        return ehf is null ? null : $"{ehf.SupplierName ?? "ukjent leverandør"}, faktura {ehf.InvoiceNumber ?? "–"}";
+    }
+
+    private static string FormatSourceLabel(
+        PurchaseDocumentSource source,
+        IReadOnlyDictionary<long, string?> inboxNames,
+        FikenEhfDocument? ehf)
+    {
+        var name = GetSourceName(source, inboxNames, ehf);
+        return string.IsNullOrWhiteSpace(name) ? source.ToString() : $"{source} ({name})";
     }
 
     /// <summary>
@@ -433,7 +590,7 @@ public sealed class PurchaseTools(
         ActiveCompany company,
         FikenContact? supplier,
         FikenPurchaseDraftRequest request,
-        PurchaseDocumentSource? source,
+        IReadOnlyList<string> attachmentLabels,
         decimal totalKr,
         IReadOnlyDictionary<string, string> accountNames,
         IReadOnlyDictionary<long, string> projectNames,
@@ -448,7 +605,13 @@ public sealed class PurchaseTools(
             text.Append(CultureInfo.InvariantCulture, $", KID {request.Kid}");
         }
 
-        text.Append(CultureInfo.InvariantCulture, $", vedlegg: {source?.ToString() ?? "ingen"}.");
+        var attachmentText = attachmentLabels.Count switch
+        {
+            0 => "vedlegg: ingen",
+            1 => $"vedlegg: {attachmentLabels[0]}",
+            _ => $"vedlegg ({attachmentLabels.Count}): {string.Join(", ", attachmentLabels)}"
+        };
+        text.Append(CultureInfo.InvariantCulture, $", {attachmentText}.");
         foreach (var line in request.Lines)
         {
             var account = accountNames.GetValueOrDefault(line.Account) is { } accountName ? $"{line.Account} {accountName}" : line.Account;

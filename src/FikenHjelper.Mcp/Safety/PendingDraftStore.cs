@@ -7,7 +7,7 @@ namespace FikenHjelper.Mcp.Safety;
 public sealed record PendingDraft(
     string CompanySlug,
     FikenPurchaseDraftRequest Request,
-    PurchaseDocumentSource? Source,
+    IReadOnlyList<PurchaseDocumentSource> Sources,
     string Summary,
     DateTimeOffset ExpiresAt);
 
@@ -23,13 +23,13 @@ public sealed class PendingDraftStore(TimeProvider time)
     public (string Token, DateTimeOffset ExpiresAt) Add(
         string companySlug,
         FikenPurchaseDraftRequest request,
-        PurchaseDocumentSource? source,
+        IReadOnlyList<PurchaseDocumentSource> sources,
         string summary)
     {
         RemoveExpired();
         var token = Base64UrlToken(RandomNumberGenerator.GetBytes(16));
         var expiresAt = time.GetUtcNow() + Lifetime;
-        _pending[token] = new PendingDraft(companySlug, request, source, summary, expiresAt);
+        _pending[token] = new PendingDraft(companySlug, request, sources, summary, expiresAt);
         return (token, expiresAt);
     }
 

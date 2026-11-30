@@ -14,7 +14,8 @@ public sealed class PurchaseDraftValidatorTests
         FikenEhfDocument? ehf = null,
         FikenContact? supplier = null,
         IReadOnlyList<FikenPurchaseDraft>? drafts = null,
-        IReadOnlyList<FikenPurchase>? purchases = null) => new(
+        IReadOnlyList<FikenPurchase>? purchases = null,
+        IReadOnlyList<FikenInboxDocument>? inboxDocs = null) => new(
         [new FikenAccount("6800", "Kontorrekvisita"), new FikenAccount("6540", "Inventar"), new FikenAccount("1920:10001", "Bank")],
         [
             new FikenProject(7, "7", "Landsleir 2026", null, "2026-01-01", null, false),
@@ -24,12 +25,12 @@ public sealed class PurchaseDraftValidatorTests
         purchases ?? [],
         supplier,
         ehf,
-        null,
+        inboxDocs ?? [],
         PurchaseDraftValidator.DefaultVatType,
         Today);
 
     private static PurchaseDraftInput Input(params PurchaseDraftLineInput[] lines) => new(
-        PurchaseDocumentSource.Inbox(11), 42, "F-1", new DateOnly(2026, 11, 20), new DateOnly(2026, 12, 4), null, lines);
+        [PurchaseDocumentSource.Inbox(11)], 42, "F-1", new DateOnly(2026, 11, 20), new DateOnly(2026, 12, 4), null, lines);
 
     [Fact]
     public void ValidDraft_ConvertsKronerToOreWithNetEqualGrossAndNoneVat()
@@ -99,7 +100,7 @@ public sealed class PurchaseDraftValidatorTests
         var ehf = new FikenEhfDocument(22, "unprocessed", "invoice", "EHF-9", "2026-11-10", null, "Rema", null, 77,
             1000, 0, 1000, null, "NOK", null, null, null, null, null, null, null);
         var result = PurchaseDraftValidator.Validate(
-            new PurchaseDraftInput(PurchaseDocumentSource.Ehf(22), 42, null, null, null, null, [new PurchaseDraftLineInput("x", "6800", 10, null)]),
+            new PurchaseDraftInput([PurchaseDocumentSource.Ehf(22)], 42, null, null, null, null, [new PurchaseDraftLineInput("x", "6800", 10, null)]),
             Context(ehf: ehf, supplier: Supplier));
         Assert.Contains(result.Warnings, w => w.Contains("kontakt 77"));
     }
@@ -109,7 +110,7 @@ public sealed class PurchaseDraftValidatorTests
     {
         var ehf = new FikenEhfDocument(22, "unprocessed", "invoice", "EHF-9", "2026-11-10", "2026-11-24", "Rema", "987654321", 42,
             10000, 0, 10000, 10000, "NOK", "12345678", null, null, null, null, null, null);
-        var input = new PurchaseDraftInput(PurchaseDocumentSource.Ehf(22), null, null, null, null, null,
+        var input = new PurchaseDraftInput([PurchaseDocumentSource.Ehf(22)], null, null, null, null, null,
             [new PurchaseDraftLineInput("Mat", "6800", 60, 7), new PurchaseDraftLineInput("Mat", "6800", 40, null)]);
 
         var ok = PurchaseDraftValidator.Validate(input, Context(ehf: ehf, supplier: Supplier));
@@ -132,7 +133,7 @@ public sealed class PurchaseDraftValidatorTests
         var ehf = new FikenEhfDocument(22, "unprocessed", "creditNote", "K-1", "2026-11-10", null, "Rema", null, 42,
             10000, 0, 10000, null, "SEK", null, null, null, null, null, null, null);
         var result = PurchaseDraftValidator.Validate(
-            new PurchaseDraftInput(PurchaseDocumentSource.Ehf(22), null, null, null, null, null, [new PurchaseDraftLineInput("x", "6800", 100, null)]),
+            new PurchaseDraftInput([PurchaseDocumentSource.Ehf(22)], null, null, null, null, null, [new PurchaseDraftLineInput("x", "6800", 100, null)]),
             Context(ehf: ehf, supplier: Supplier));
 
         Assert.Contains(result.Errors, e => e.Contains("kreditnota"));
@@ -158,7 +159,7 @@ public sealed class PurchaseDraftValidatorTests
     public void MissingSupplierAndAttachment_AreWarnings_InvalidKidAndDatesAreErrors()
     {
         var noSupplier = PurchaseDraftValidator.Validate(
-            new PurchaseDraftInput(null, null, null, new DateOnly(2026, 11, 1), null, null, [new PurchaseDraftLineInput("x", "6800", 10, null)]),
+            new PurchaseDraftInput([], null, null, new DateOnly(2026, 11, 1), null, null, [new PurchaseDraftLineInput("x", "6800", 10, null)]),
             Context());
         Assert.True(noSupplier.IsValid);
         Assert.Contains(noSupplier.Warnings, w => w.Contains("Ingen leverandør"));
@@ -166,7 +167,7 @@ public sealed class PurchaseDraftValidatorTests
         Assert.Null(noSupplier.Request!.ContactId);
 
         var bad = PurchaseDraftValidator.Validate(
-            new PurchaseDraftInput(null, null, null, new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 1), "12a", [new PurchaseDraftLineInput("x", "6800", 10, null)]),
+            new PurchaseDraftInput([], null, null, new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 1), "12a", [new PurchaseDraftLineInput("x", "6800", 10, null)]),
             Context());
         Assert.Contains(bad.Errors, e => e.Contains("KID"));
         Assert.Contains(bad.Errors, e => e.Contains("Forfallsdato"));
@@ -177,6 +178,69 @@ public sealed class PurchaseDraftValidatorTests
     {
         var result = PurchaseDraftValidator.Validate(Input(new PurchaseDraftLineInput("x", "6800", 10, null)), Context(supplier: null));
         Assert.Contains(result.Errors, e => e.Contains("Fant ikke leverandør"));
+    }
+
+    [Fact]
+    public void MultipleInboxAttachments_AreValidAndRejectUsedOrTooManyOrMultipleEhf()
+    {
+        var multipleValid = PurchaseDraftValidator.Validate(
+            new PurchaseDraftInput(
+                [PurchaseDocumentSource.Inbox(11), PurchaseDocumentSource.Inbox(12)],
+                42, "F-2", new DateOnly(2026, 11, 20), null, null,
+                [new PurchaseDraftLineInput("Fly og kurs", "6800", 2500m, 7)]),
+            Context(
+                supplier: Supplier,
+                inboxDocs:
+                [
+                    new FikenInboxDocument(11, "Flybillett", null, "fly.pdf", false, null, null),
+                    new FikenInboxDocument(12, "Kursfaktura", null, "kurs.pdf", false, null, null)
+                ]));
+        Assert.True(multipleValid.IsValid, string.Join("; ", multipleValid.Errors));
+        Assert.Contains(multipleValid.Warnings, w => w.Contains("bilagene i innboksen"));
+
+        var oneUsed = PurchaseDraftValidator.Validate(
+            new PurchaseDraftInput(
+                [PurchaseDocumentSource.Inbox(11), PurchaseDocumentSource.Inbox(12)],
+                42, "F-2", new DateOnly(2026, 11, 20), null, null,
+                [new PurchaseDraftLineInput("x", "6800", 100m, null)]),
+            Context(
+                supplier: Supplier,
+                inboxDocs:
+                [
+                    new FikenInboxDocument(11, "Flybillett", null, "fly.pdf", false, null, null),
+                    new FikenInboxDocument(12, "Kursfaktura", null, "kurs.pdf", true, null, null)
+                ]));
+        Assert.False(oneUsed.IsValid);
+        Assert.Contains(oneUsed.Errors, e => e.Contains("Innboksdokument 12") && e.Contains("allerede brukt"));
+
+        var tooMany = PurchaseDraftValidator.Validate(
+            new PurchaseDraftInput(
+                Enumerable.Range(1, PurchaseDraftValidator.MaxAttachments + 1).Select(id => PurchaseDocumentSource.Inbox(id)).ToList(),
+                42, null, new DateOnly(2026, 11, 20), null, null,
+                [new PurchaseDraftLineInput("x", "6800", 10m, null)]),
+            Context(supplier: Supplier));
+        Assert.Contains(tooMany.Errors, e => e.Contains("For mange vedlegg"));
+
+        var multipleEhf = PurchaseDraftValidator.Validate(
+            new PurchaseDraftInput(
+                [PurchaseDocumentSource.Ehf(22), PurchaseDocumentSource.Ehf(23)],
+                42, null, new DateOnly(2026, 11, 20), null, null,
+                [new PurchaseDraftLineInput("x", "6800", 10m, null)]),
+            Context(supplier: Supplier));
+        Assert.Contains(multipleEhf.Errors, e => e.Contains("Bare ett EHF-dokument"));
+
+        var ehf = new FikenEhfDocument(22, "unprocessed", "invoice", "EHF-9", "2026-11-10", "2026-11-24", "Rema", "987654321", 42,
+            10000, 0, 10000, 10000, "NOK", null, null, null, null, null, null, null);
+        var ehfPlusInbox = PurchaseDraftValidator.Validate(
+            new PurchaseDraftInput(
+                [PurchaseDocumentSource.Ehf(22), PurchaseDocumentSource.Inbox(11)],
+                null, null, null, null, null,
+                [new PurchaseDraftLineInput("Mat", "6800", 100m, 7)]),
+            Context(
+                ehf: ehf,
+                supplier: Supplier,
+                inboxDocs: [new FikenInboxDocument(11, "Vedlegg", null, "vedlegg.pdf", false, null, null)]));
+        Assert.True(ehfPlusInbox.IsValid, string.Join("; ", ehfPlusInbox.Errors));
     }
 }
 
