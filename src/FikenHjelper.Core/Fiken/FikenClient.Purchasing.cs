@@ -172,7 +172,12 @@ public sealed partial class FikenClient : IFikenPurchasingClient
         var (response, _) = await SendWithOAuthRetryAsync(
             token =>
             {
-                var req = new HttpRequestMessage(HttpMethod.Post, path);
+                // Fiken krever multipart/form-data selv når vedlegget refereres via query-parameter (uten filinnhold),
+                // ellers svarer endepunktet 415 Unsupported Media Type. Ny instans per forsøk tåler OAuth-retry.
+                var req = new HttpRequestMessage(HttpMethod.Post, path)
+                {
+                    Content = new MultipartFormDataContent()
+                };
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
                 return req;
