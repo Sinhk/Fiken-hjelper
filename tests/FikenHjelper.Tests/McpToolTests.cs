@@ -49,7 +49,7 @@ public sealed class McpPurchaseFlowTests : IDisposable
             new FikenLookups(client, client, cache),
             client,
             new JsonBudgetStore(_api.DataDirectory),
-            new WriteGuard(settings, context),
+            new WriteGuard(settings, context, _time),
             pending ?? new PendingDraftStore(_time),
             settings,
             _time);
@@ -71,7 +71,8 @@ public sealed class McpPurchaseFlowTests : IDisposable
     private async Task<(CallToolResult Result, string? DialogText)> CreateViaClientWithElicitationAsync(
         PurchaseTools tools,
         string token,
-        Func<ElicitResult> answer)
+        Func<ElicitResult> answer,
+        string? clientName = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var clientToServer = new Pipe();
@@ -92,6 +93,7 @@ public sealed class McpPurchaseFlowTests : IDisposable
         string? dialogText = null;
         var clientOptions = new McpClientOptions
         {
+            ClientInfo = clientName is null ? null : new Implementation { Name = clientName, Version = "v1.0.0" },
             Handlers = new McpClientHandlers
             {
                 ElicitationHandler = (request, _) =>
@@ -236,6 +238,80 @@ public sealed class McpPurchaseFlowTests : IDisposable
 
         var created = ToJson(await tools.CreatePurchaseDraft(preview.GetProperty("confirmationToken").GetString()!, ct: TestContext.Current.CancellationToken));
         Assert.Equal(99, created.GetProperty("draftId").GetInt64());
+    }
+
+    [Fact]
+    public async Task AntigravityClient_InstantAutoCancel_WithElicitationWaived_FallsBackAndCreatesDraft()
+    {
+        var tools = CreateTools(testCompany: false, allowList: "test-as", allowWithoutElicitation: true);
+        var preview = ToJson(await tools.PreviewPurchaseDraft(Lines(), supplierContactId: 42, issueDate: "2026-11-20", ct: TestContext.Current.CancellationToken));
+        var token = preview.GetProperty("confirmationToken").GetString()!;
+
+        var (result, _) = await CreateViaClientWithElicitationAsync(
+            tools, token, () => Answer("cancel"), clientName: "antigravity-client");
+
+        Assert.False(result.IsError ?? false);
+        Assert.Single(_api.Calls, c => c.Method == HttpMethod.Post && c.PathAndQuery.EndsWith("/purchases/drafts", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AntigravityClient_InstantAutoCancel_WithoutWaiver_ThrowsMissingElicitation()
+    {
+        var tools = CreateTools(testCompany: false, allowList: "test-as", allowWithoutElicitation: false);
+        var preview = ToJson(await tools.PreviewPurchaseDraft(Lines(), supplierContactId: 42, issueDate: "2026-11-20", ct: TestContext.Current.CancellationToken));
+        var token = preview.GetProperty("confirmationToken").GetString()!;
+
+        var (result, _) = await CreateViaClientWithElicitationAsync(
+            tools, token, () => Answer("cancel"), clientName: "antigravity-client");
+
+        Assert.True(result.IsError);
+        Assert.Contains("støtter ikke bekreftelsesdialog", Text(result));
+        Assert.Contains("Stopp og spør brukeren", Text(result));
+        Assert.DoesNotContain(_api.Calls, c => c.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task AntigravityClient_SlowCancel_DoesNotFallBack()
+    {
+        var tools = CreateTools(testCompany: false, allowList: "test-as", allowWithoutElicitation: true);
+        var preview = ToJson(await tools.PreviewPurchaseDraft(Lines(), supplierContactId: 42, issueDate: "2026-11-20", ct: TestContext.Current.CancellationToken));
+        var token = preview.GetProperty("confirmationToken").GetString()!;
+
+        var (result, _) = await CreateViaClientWithElicitationAsync(
+            tools,
+            token,
+            () =>
+            {
+                _time.Now = _time.Now.AddSeconds(1);
+                return Answer("cancel");
+            },
+            clientName: "antigravity-client");
+
+        Assert.True(result.IsError);
+        Assert.Contains("bekreftet ikke i dialogen", Text(result));
+        Assert.Contains("Stopp og spør brukeren", Text(result));
+        Assert.DoesNotContain(_api.Calls, c => c.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task AntigravityClient_Accepted_CreatesDraftEvenWithoutWaiver()
+    {
+        var tools = CreateTools(testCompany: false, allowList: "test-as", allowWithoutElicitation: false);
+        var preview = ToJson(await tools.PreviewPurchaseDraft(Lines(), supplierContactId: 42, issueDate: "2026-11-20", ct: TestContext.Current.CancellationToken));
+        var token = preview.GetProperty("confirmationToken").GetString()!;
+
+        var (result, _) = await CreateViaClientWithElicitationAsync(
+            tools,
+            token,
+            () =>
+            {
+                _time.Now = _time.Now.AddSeconds(1);
+                return Answer("accept", true);
+            },
+            clientName: "antigravity-client");
+
+        Assert.False(result.IsError ?? false);
+        Assert.Single(_api.Calls, c => c.Method == HttpMethod.Post && c.PathAndQuery.EndsWith("/purchases/drafts", StringComparison.Ordinal));
     }
 
     [Fact]
