@@ -7,7 +7,7 @@ namespace FikenHjelper.Core.Purchasing;
 public sealed record PurchaseDraftLineInput(string Text, string Account, decimal AmountKr, long? ProjectId);
 
 public sealed record PurchaseDraftInput(
-    PurchaseDocumentSource? Source,
+    IReadOnlyList<PurchaseDocumentSource> Sources,
     long? SupplierContactId,
     string? InvoiceNumber,
     DateOnly? IssueDate,
@@ -23,7 +23,7 @@ public sealed record PurchaseDraftContext(
     IReadOnlyList<FikenPurchase> SupplierPurchases,
     FikenContact? Supplier,
     FikenEhfDocument? EhfDocument,
-    FikenInboxDocument? InboxDocument,
+    IReadOnlyList<FikenInboxDocument> InboxDocuments,
     string VatType,
     DateOnly Today);
 
@@ -43,6 +43,7 @@ public sealed record PurchaseDraftValidation(
 public static partial class PurchaseDraftValidator
 {
     public const int MaxLines = 50;
+    public const int MaxAttachments = 20;
     public const int MaxTextLength = 200;
     public const int FirstExpenseAccount = 4000;
     public const int LastExpenseAccount = 7999;
@@ -64,11 +65,19 @@ public static partial class PurchaseDraftValidator
         var ehf = context.EhfDocument;
 
         // Kilde
-        if (input.Source is { IsValid: false })
+        if (input.Sources.Any(s => !s.IsValid))
         {
-            errors.Add("Oppgi enten innboksdokument eller EHF-dokument som vedlegg, ikke begge.");
+            errors.Add("Hvert vedlegg må oppgi enten innboksdokument eller EHF-dokument, ikke begge.");
         }
-        else if (input.Source is null)
+        else if (input.Sources.Count(s => s.EhfDocumentId.HasValue) > 1)
+        {
+            errors.Add("Bare ett EHF-dokument kan legges ved per kjøpsutkast.");
+        }
+        else if (input.Sources.Count > MaxAttachments)
+        {
+            errors.Add($"For mange vedlegg (maks {MaxAttachments}).");
+        }
+        else if (input.Sources.Count == 0)
         {
             warnings.Add("Utkastet får ikke vedlegg. Husk å legge ved bilaget i Fiken.");
         }
@@ -80,20 +89,23 @@ public static partial class PurchaseDraftValidator
                 errors.Add("EHF-dokumentet er en kreditnota. Kreditnotaer støttes ikke av dette verktøyet ennå; behandle den i Fiken.");
             }
 
-            if (!string.Equals(ehf.Status, "unprocessed", StringComparison.OrdinalIgnoreCase))
-            {
-                errors.Add($"EHF-dokumentet har status «{ehf.Status}» og er allerede behandlet. Velg et ubehandlet dokument, eller behandle det i Fiken.");
-            }
-
             if (!string.IsNullOrWhiteSpace(ehf.Currency) && !string.Equals(ehf.Currency, "NOK", StringComparison.OrdinalIgnoreCase))
             {
                 errors.Add($"EHF-dokumentet er i {ehf.Currency}. Bare NOK støttes; behandle fakturaen i Fiken.");
             }
+
+            if (!string.Equals(ehf.Status, "unprocessed", StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add($"EHF-dokumentet har status «{ehf.Status}» og er allerede behandlet. Velg et ubehandlet dokument, eller behandle det i Fiken.");
+            }
         }
 
-        if (context.InboxDocument is { Status: true })
+        foreach (var doc in context.InboxDocuments)
         {
-            errors.Add("Innboksdokumentet er allerede brukt som bilag et annet sted. Velg et annet dokument, eller sjekk i Fiken.");
+            if (doc.Status)
+            {
+                errors.Add($"Innboksdokument {doc.DocumentId} ({doc.Name ?? doc.Filename ?? "uten navn"}) er allerede brukt som bilag et annet sted. Velg et annet dokument, eller sjekk i Fiken.");
+            }
         }
 
         // Leverandør
@@ -217,9 +229,12 @@ public static partial class PurchaseDraftValidator
         {
             errors.Add($"Sum linjer ({FormatKr(totalOre)}) er ikke lik EHF-fakturaens brutto ({FormatKr(ehfGross)}).");
         }
-        else if (input.Source?.InboxDocumentId is not null)
+        else if (ehf is null && input.Sources.Any(s => s.InboxDocumentId.HasValue))
         {
-            warnings.Add("Kontroller at summen stemmer med bilaget i innboksen (beløpet kan ikke leses automatisk).");
+            var inboxCount = input.Sources.Count(s => s.InboxDocumentId.HasValue);
+            warnings.Add(inboxCount == 1
+                ? "Kontroller at summen stemmer med bilaget i innboksen (beløpet kan ikke leses automatisk)."
+                : "Kontroller at summen stemmer med bilagene i innboksen (beløpet kan ikke leses automatisk).");
         }
 
         // Duplikater
