@@ -36,7 +36,17 @@ public interface IFikenPurchasingClient
         string companySlug,
         bool? settled = null,
         DateOnly? dateFrom = null,
+        long? contactId = null,
+        DateOnly? dateTo = null,
         CancellationToken ct = default);
+
+    Task<FikenTransaction> GetTransactionAsync(string companySlug, long transactionId, CancellationToken ct = default);
+
+    Task<FikenJournalEntry> GetJournalEntryAsync(string companySlug, long journalEntryId, CancellationToken ct = default);
+
+    Task<FikenPurchase> GetPurchaseAsync(string companySlug, long purchaseId, CancellationToken ct = default);
+
+    Task<FikenSale> GetSaleAsync(string companySlug, long saleId, CancellationToken ct = default);
 
     Task<IReadOnlyList<FikenPurchaseDraft>> GetPurchaseDraftsAsync(string companySlug, CancellationToken ct = default);
 
@@ -55,6 +65,12 @@ public interface IFikenPurchasingClient
 
     /// <param name="range">F.eks. "4000-7999" eller "1000-1500, 2000".</param>
     Task<IReadOnlyList<FikenAccount>> GetAccountsAsync(string companySlug, string range, CancellationToken ct = default);
+
+    Task<IReadOnlyList<FikenContact>> GetContactsAsync(
+        string companySlug,
+        string? name = null,
+        string? organizationNumber = null,
+        CancellationToken ct = default);
 
     Task<IReadOnlyList<FikenContact>> GetSuppliersAsync(
         string companySlug,

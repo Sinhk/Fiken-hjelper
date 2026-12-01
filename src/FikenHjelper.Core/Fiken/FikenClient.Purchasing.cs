@@ -108,6 +108,8 @@ public sealed partial class FikenClient : IFikenPurchasingClient
         string companySlug,
         bool? settled = null,
         DateOnly? dateFrom = null,
+        long? contactId = null,
+        DateOnly? dateTo = null,
         CancellationToken ct = default)
     {
         ValidateSlug(companySlug);
@@ -123,8 +125,42 @@ public sealed partial class FikenClient : IFikenPurchasingClient
             query.Add($"dateGe={from:yyyy-MM-dd}");
         }
 
+        if (dateTo is { } to)
+        {
+            query.Add($"dateLe={to:yyyy-MM-dd}");
+        }
+
+        if (contactId is { } cid)
+        {
+            query.Add($"contactId={cid}");
+        }
+
         var path = $"{CompanyPath(companySlug)}/sales" + (query.Count > 0 ? "?" + string.Join('&', query) : "");
         return await GetAllPagesAsync<FikenSale>(path, auth, ct);
+    }
+
+    public Task<FikenTransaction> GetTransactionAsync(string companySlug, long transactionId, CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        return GetSingleAsync<FikenTransaction>($"{CompanyPath(companySlug)}/transactions/{transactionId}", ct);
+    }
+
+    public Task<FikenJournalEntry> GetJournalEntryAsync(string companySlug, long journalEntryId, CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        return GetSingleAsync<FikenJournalEntry>($"{CompanyPath(companySlug)}/journalEntries/{journalEntryId}", ct);
+    }
+
+    public Task<FikenPurchase> GetPurchaseAsync(string companySlug, long purchaseId, CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        return GetSingleAsync<FikenPurchase>($"{CompanyPath(companySlug)}/purchases/{purchaseId}", ct);
+    }
+
+    public Task<FikenSale> GetSaleAsync(string companySlug, long saleId, CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        return GetSingleAsync<FikenSale>($"{CompanyPath(companySlug)}/sales/{saleId}", ct);
     }
 
     public async Task<IReadOnlyList<FikenPurchaseDraft>> GetPurchaseDraftsAsync(string companySlug, CancellationToken ct = default)
@@ -207,15 +243,33 @@ public sealed partial class FikenClient : IFikenPurchasingClient
             ct);
     }
 
-    public async Task<IReadOnlyList<FikenContact>> GetSuppliersAsync(
+    public Task<IReadOnlyList<FikenContact>> GetContactsAsync(
         string companySlug,
         string? name = null,
         string? organizationNumber = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        GetContactsInternalAsync(companySlug, supplierOnly: false, name, organizationNumber, ct);
+
+    public Task<IReadOnlyList<FikenContact>> GetSuppliersAsync(
+        string companySlug,
+        string? name = null,
+        string? organizationNumber = null,
+        CancellationToken ct = default) =>
+        GetContactsInternalAsync(companySlug, supplierOnly: true, name, organizationNumber, ct);
+
+    private async Task<IReadOnlyList<FikenContact>> GetContactsInternalAsync(
+        string companySlug,
+        bool supplierOnly,
+        string? name,
+        string? organizationNumber,
+        CancellationToken ct)
     {
         ValidateSlug(companySlug);
         var auth = await ResolveAuthAsync(null, ct);
-        var path = $"{CompanyPath(companySlug)}/contacts?supplier=true&inactive=false";
+        var path = supplierOnly
+            ? $"{CompanyPath(companySlug)}/contacts?supplier=true&inactive=false"
+            : $"{CompanyPath(companySlug)}/contacts?inactive=false";
+
         if (!string.IsNullOrWhiteSpace(name))
         {
             path += $"&name={Uri.EscapeDataString(name.Trim())}";
