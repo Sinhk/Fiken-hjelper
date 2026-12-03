@@ -622,6 +622,7 @@ public sealed class McpStdioEndToEndTests : IDisposable
                  {
                      "get_fiken_context", "list_inbox_documents", "list_ehf_documents", "get_inbox_document",
                      "suggest_accounting_and_projects", "preview_purchase_draft", "create_purchase_draft",
+                     "attach_document_to_purchase_draft",
                      "get_budget_status", "explain_project_variance", "find_accounting_anomalies",
                      "inspect_transaction", "inspect_contact_ledger"
                  })
@@ -631,6 +632,9 @@ public sealed class McpStdioEndToEndTests : IDisposable
 
         foreach (var tool in tools)
         {
+            Assert.Equal(JsonValueKind.Object, tool.JsonSchema.ValueKind);
+            Assert.Equal("object", tool.JsonSchema.GetProperty("type").GetString());
+
             var annotations = tool.ProtocolTool.Annotations;
             Assert.NotNull(annotations);
             if (WriteTools.Contains(tool.Name))
@@ -642,6 +646,13 @@ public sealed class McpStdioEndToEndTests : IDisposable
             {
                 Assert.True(annotations.ReadOnlyHint, $"{tool.Name} skal være kun lesing");
             }
+        }
+
+        var attachTool = Assert.Single(tools, t => t.Name == "attach_document_to_purchase_draft");
+        var attachProps = attachTool.JsonSchema.GetProperty("properties");
+        foreach (var prop in new[] { "draftId", "inboxDocumentId", "inboxDocumentIds", "ehfDocumentId" })
+        {
+            Assert.True(attachProps.TryGetProperty(prop, out _), $"attach_document_to_purchase_draft mangler parameter {prop}");
         }
 
         var prompts = await client.ListPromptsAsync(cancellationToken: TestContext.Current.CancellationToken);
