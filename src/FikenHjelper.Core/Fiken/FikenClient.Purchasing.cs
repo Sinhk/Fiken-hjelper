@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 
 namespace FikenHjelper.Core.Fiken;
 
@@ -204,15 +205,23 @@ public sealed partial class FikenClient : IFikenPurchasingClient
             : $"ehfDocumentId={source.EhfDocumentId}";
         var path = $"{CompanyPath(companySlug)}/purchases/drafts/{draftId}/attachments?{query}";
 
+        var boundary = $"fiken{Guid.NewGuid():N}";
+        var bodyBytes = Encoding.ASCII.GetBytes($"--{boundary}--\r\n");
+
         var auth = await ResolveAuthAsync(null, ct);
         var (response, _) = await SendWithOAuthRetryAsync(
             token =>
             {
-                // Fiken krever multipart/form-data selv når vedlegget refereres via query-parameter (uten filinnhold),
-                // ellers svarer endepunktet 415 Unsupported Media Type. Ny instans per forsøk tåler OAuth-retry.
+                // Fiken krever multipart/form-data selv når vedlegget refereres via query-parameter (ellers 415),
+                // men avviser .NETs MultipartFormDataContent med 400 ("bad multipart") fordi den setter anførselstegn rundt boundary.
+                var content = new ByteArrayContent(bodyBytes);
+                var contentType = new MediaTypeHeaderValue("multipart/form-data");
+                contentType.Parameters.Add(new NameValueHeaderValue("boundary", boundary));
+                content.Headers.ContentType = contentType;
+
                 var req = new HttpRequestMessage(HttpMethod.Post, path)
                 {
-                    Content = new MultipartFormDataContent()
+                    Content = content
                 };
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));

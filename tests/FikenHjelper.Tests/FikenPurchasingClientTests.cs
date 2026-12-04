@@ -42,13 +42,19 @@ public sealed class FikenPurchasingClientTests
     [Theory]
     [InlineData(11L, null, "inboxDocumentId=11")]
     [InlineData(null, 22L, "ehfDocumentId=22")]
-    public async Task AttachDocumentToPurchaseDraftAsync_UsesQueryParameterAndMultipartContentForExistingDocument(long? inboxId, long? ehfId, string expectedQuery)
+    public async Task AttachDocumentToPurchaseDraftAsync_UsesQueryParameterAndUnquotedMultipartBoundaryForExistingDocument(long? inboxId, long? ehfId, string expectedQuery)
     {
         using var api = new FakeFikenApi();
         string? contentType = null;
+        string? rawContentTypeHeader = null;
+        string? boundary = null;
         api.On(HttpMethod.Post, "companies/test-as/purchases/drafts/555/attachments", (req, _) =>
         {
             contentType = req.Content?.Headers.ContentType?.MediaType;
+            rawContentTypeHeader = req.Content?.Headers.ContentType?.ToString();
+            boundary = req.Content?.Headers.ContentType?.Parameters
+                .FirstOrDefault(p => string.Equals(p.Name, "boundary", StringComparison.OrdinalIgnoreCase))
+                ?.Value;
             return FakeFikenApi.Created("https://api.fiken.no/api/v2/companies/test-as/purchases/drafts/555/attachments/abc");
         });
         var client = api.CreateClient();
@@ -58,8 +64,10 @@ public sealed class FikenPurchasingClientTests
         var call = Assert.Single(api.Calls);
         Assert.Equal($"/api/v2/companies/test-as/purchases/drafts/555/attachments?{expectedQuery}", call.PathAndQuery);
         Assert.Equal("multipart/form-data", contentType);
-        Assert.NotNull(call.Body);
-        Assert.Contains("--", call.Body);
+        Assert.NotNull(rawContentTypeHeader);
+        Assert.NotNull(boundary);
+        Assert.DoesNotContain("\"", rawContentTypeHeader, StringComparison.Ordinal);
+        Assert.Equal($"--{boundary}--\r\n", call.Body);
         Assert.DoesNotContain("name=\"file\"", call.Body);
     }
 
