@@ -7,15 +7,34 @@
             @if (Suggestions.Count == 0)
             {
                 <MudText Typo="Typo.body2">
-                    Fant ingen inntektsposteringer som kan være utbetaling. Det letes på de koblede prosjektene og (uten prosjekt) på konto 34xx og 39xx,
+                    Fant ingen inntektsposteringer som kan være utbetaling. Det letes på de koblede prosjektene og på konto 34xx og 39xx,
                     fra vedtaksdato eller søknadsdato og utover.
                 </MudText>
             }
             else
             {
                 <MudText Typo="Typo.body2" Color="Color.Secondary">
-                    Rangert etter beløp som passer, tilskuddsgiverens navn i teksten og dato. Bare det du huker av, kobles til tilskuddet.
+                    Rangert etter beløp som passer, tilskuddsgiverens navn i teksten, tilskuddskonto (34xx/39xx) og dato. Bare det du huker av, kobles til tilskuddet.
                 </MudText>
+                <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudTextField T="string" @bind-Value="search" Immediate
+                                  Placeholder="Søk på tekst, konto, bilagsnr eller beløp" Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Clearable Style="min-width: 18rem; flex: 1" aria-label="Søk i forslag til utbetalinger" />
+                    @if (OtherAccountCount > 0)
+                    {
+                        <MudCheckBox T="bool" @bind-Value="showOtherAccounts" Dense Size="Size.Small">
+                            Vis også andre inntektskonti (@OtherAccountCount stk., f.eks. deltakeravgift)
+                        </MudCheckBox>
+                    }
+                </MudStack>
+                var filtered = Filtered;
+                @if (filtered.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">Ingen forslag passer filteret.</MudText>
+                }
+                else
+                {
                 <div style="max-height: 55vh; overflow: auto">
                     <MudSimpleTable Dense Hover>
                         <thead>
@@ -30,7 +49,7 @@
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var s in Shown)
+                            @foreach (var s in filtered.Take(MaxShown))
                             {
                                 <tr @key="s.JournalEntryId">
                                     <td>
@@ -53,9 +72,10 @@
                         </tbody>
                     </MudSimpleTable>
                 </div>
-                @if (Suggestions.Count > MaxShown)
+                @if (filtered.Count > MaxShown)
                 {
-                    <MudText Typo="Typo.caption" Color="Color.Secondary">Viser de @MaxShown beste av @Suggestions.Count forslag.</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Viser de @MaxShown beste av @filtered.Count forslag.</MudText>
+                }
                 }
             }
         </MudStack>
@@ -76,8 +96,36 @@
     [Parameter, EditorRequired] public IReadOnlyList<GrantPaymentSuggestion> Suggestions { get; set; } = [];
 
     private readonly HashSet<long> selected = [];
+    private string? search;
+    private bool showOtherAccounts;
 
-    private IEnumerable<GrantPaymentSuggestion> Shown => Suggestions.Take(MaxShown);
+    protected override void OnInitialized() =>
+        showOtherAccounts = !Suggestions.Any(IsBroadAccount);
+
+    private int OtherAccountCount => Suggestions.Count(s => !IsBroadAccount(s));
+
+    private IReadOnlyList<GrantPaymentSuggestion> Filtered => Suggestions
+        .Where(s => showOtherAccounts || IsBroadAccount(s) || selected.Contains(s.JournalEntryId))
+        .Where(s => MatchesSearch(s, search))
+        .ToList();
+
+    private static bool IsBroadAccount(GrantPaymentSuggestion s) =>
+        s.Accounts.Any(GrantPaymentSuggester.IsBroadIncomeAccount);
+
+    private static bool MatchesSearch(GrantPaymentSuggestion s, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return true;
+        }
+
+        var q = text.Trim();
+        return (s.Description?.Contains(q, StringComparison.CurrentCultureIgnoreCase) ?? false)
+            || (s.JournalEntryNumber?.ToString(Nb).Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
+            || s.Accounts.Any(a => a.ToString(CultureInfo.InvariantCulture).Contains(q, StringComparison.OrdinalIgnoreCase))
+            || s.Amount.ToString("N2", Nb).Contains(q, StringComparison.OrdinalIgnoreCase)
+            || s.Amount.ToString("0.##", CultureInfo.InvariantCulture).Contains(q, StringComparison.OrdinalIgnoreCase);
+    }
 
     private void Toggle(long id, bool on)
     {
@@ -110,6 +158,6 @@
             yield return $"navnet ligner ({s.NameScore} %)";
         }
 
-        yield return s.OnLinkedProject ? "på koblet prosjekt" : "uten prosjekt, på tilskudds-/inntektskonto";
+        yield return s.OnLinkedProject ? "på koblet prosjekt" : "på tilskudds-/inntektskonto";
     }
 }

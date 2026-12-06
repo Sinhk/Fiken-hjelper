@@ -616,7 +616,7 @@ public sealed class GrantPaymentSuggesterTests
     }
 
     [Fact]
-    public void Includes_ProjectPostings_AndUnprojectedOnBroadAccountsOnly()
+    public void Includes_ProjectPostings_AndBroadAccountsRegardlessOfProject()
     {
         var grant = Grant();
         var result = GrantPaymentSuggester.Suggest(grant, [grant],
@@ -625,14 +625,20 @@ public sealed class GrantPaymentSuggesterTests
             GrantTestData.Income(2, "3499", 100m, null),                    // 34xx uten prosjekt: med
             GrantTestData.Income(3, "3999", 100m, null),                    // 39xx uten prosjekt: med
             GrantTestData.Income(4, "3200", 100m, null),                    // uten prosjekt, annen konto: ikke med
-            GrantTestData.Income(5, "3400", 100m, GrantTestData.Leir),      // annet prosjekt: ikke med
-            GrantTestData.Cost(6, "6800", 100m, GrantTestData.Kurs),        // kostnad: ikke med
-            GrantTestData.Income(7, "3500", 100m, null)                     // 35xx: ikke med
+            GrantTestData.Income(5, "3400", 100m, GrantTestData.Leir),      // 34xx på annet prosjekt (f.eks. samleprosjekt): med
+            GrantTestData.Income(6, "3960", 100m, GrantTestData.Leir),      // 39xx på annet prosjekt: med
+            GrantTestData.Income(7, "3200", 100m, GrantTestData.Leir),      // annen konto på annet prosjekt: ikke med
+            GrantTestData.Cost(8, "6800", 100m, GrantTestData.Kurs),        // kostnad: ikke med
+            GrantTestData.Income(9, "3500", 100m, null)                     // 35xx: ikke med
         ]);
 
-        Assert.Equal([1L, 2L, 3L], result.Select(s => s.JournalEntryId).Order());
+        Assert.Equal([1L, 2L, 3L, 5L, 6L], result.Select(s => s.JournalEntryId).Order());
         Assert.True(result.Single(s => s.JournalEntryId == 1).OnLinkedProject);
         Assert.False(result.Single(s => s.JournalEntryId == 2).OnLinkedProject);
+        Assert.False(result.Single(s => s.JournalEntryId == 5).OnLinkedProject);
+        Assert.False(result.Single(s => s.JournalEntryId == 6).OnLinkedProject);
+        // 34xx/39xx rangeres foran andre inntektskonti (f.eks. 3200 deltakeravgift) når beløp og navn ikke skiller.
+        Assert.Equal(1L, result[^1].JournalEntryId);
     }
 
     [Fact]

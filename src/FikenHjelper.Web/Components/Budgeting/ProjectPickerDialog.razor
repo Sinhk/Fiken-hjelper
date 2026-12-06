@@ -29,38 +29,40 @@
                 }
                 @foreach (var group in options.GroupBy(o => o.Group))
                 {
-                    <MudText Typo="Typo.overline" HtmlTag="h3" Class="mt-2">@GroupTitle(group.Key)</MudText>
-                    @foreach (var option in group)
-                    {
-                        var project = option.Project;
-                        <div class="d-flex align-center gap-2">
-                            <MudCheckBox T="bool" Value="selected.Contains(project.ProjectId)"
-                                         ValueChanged="v => Toggle(project.ProjectId, v)" Dense Size="Size.Small">
-                                @project.Name
-                                @if (!string.IsNullOrWhiteSpace(project.Number))
+                    <div @key="group.Key">
+                        <MudText Typo="Typo.overline" HtmlTag="h3" Class="mt-2">@GroupTitle(group.Key)</MudText>
+                        @foreach (var option in group)
+                        {
+                            var project = option.Project;
+                            <div @key="project.ProjectId" class="d-flex align-center gap-2">
+                                <MudCheckBox T="bool" Value="selected.Contains(project.ProjectId)"
+                                             ValueChanged="v => Toggle(project.ProjectId, v)" Dense Size="Size.Small">
+                                    @project.Name
+                                    @if (!string.IsNullOrWhiteSpace(project.Number))
+                                    {
+                                        <MudText Inline Typo="Typo.caption" Color="Color.Secondary"> (@project.Number)</MudText>
+                                    }
+                                    @if (project.Completed)
+                                    {
+                                        <MudText Inline Typo="Typo.caption" Color="Color.Secondary"> – avsluttet</MudText>
+                                    }
+                                    @if (option.Match is { } match)
+                                    {
+                                        <MudText Inline Typo="Typo.caption" Color="Color.Primary"> – @MatchText(match)</MudText>
+                                    }
+                                    @if (option.UsedBy is not null)
+                                    {
+                                        <MudText Inline Typo="Typo.caption" Color="Color.Warning"> – brukt i @option.UsedBy</MudText>
+                                    }
+                                </MudCheckBox>
+                                <MudSpacer />
+                                @if (option.Activity is { } activity)
                                 {
-                                    <MudText Inline Typo="Typo.caption" Color="Color.Secondary"> (@project.Number)</MudText>
+                                    <MudText Typo="Typo.body2" Class="tabular-nums">@activity.Amount.ToString("N0", Nb)</MudText>
                                 }
-                                @if (project.Completed)
-                                {
-                                    <MudText Inline Typo="Typo.caption" Color="Color.Secondary"> – avsluttet</MudText>
-                                }
-                                @if (option.Match is { } match)
-                                {
-                                    <MudText Inline Typo="Typo.caption" Color="Color.Primary"> – @MatchText(match)</MudText>
-                                }
-                                @if (option.UsedBy is not null)
-                                {
-                                    <MudText Inline Typo="Typo.caption" Color="Color.Warning"> – brukt i @option.UsedBy</MudText>
-                                }
-                            </MudCheckBox>
-                            <MudSpacer />
-                            @if (option.Activity is { } activity)
-                            {
-                                <MudText Typo="Typo.body2" Class="tabular-nums">@activity.Amount.ToString("N0", Nb)</MudText>
-                            }
-                        </div>
-                    }
+                            </div>
+                        }
+                    </div>
                 }
             </div>
         </MudStack>

@@ -14,6 +14,8 @@
               Immediate="Immediate"
               Clearable="Clearable"
               Placeholder="@Placeholder"
+              Adornment="Adornment"
+              AdornmentText="@AdornmentText"
               OnKeyDown="OnKeyDown"
               Error="@(error is not null)"
               ErrorText="@error"
@@ -50,6 +52,10 @@
     [Parameter] public bool Clearable { get; set; }
 
     [Parameter] public string? Placeholder { get; set; }
+
+    [Parameter] public Adornment Adornment { get; set; } = Adornment.None;
+
+    [Parameter] public string? AdornmentText { get; set; }
 
     [Parameter] public EventCallback<KeyboardEventArgs> OnKeyDown { get; set; }
 
