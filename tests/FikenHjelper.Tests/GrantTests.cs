@@ -637,6 +637,8 @@ public sealed class GrantPaymentSuggesterTests
         Assert.False(result.Single(s => s.JournalEntryId == 2).OnLinkedProject);
         Assert.False(result.Single(s => s.JournalEntryId == 5).OnLinkedProject);
         Assert.False(result.Single(s => s.JournalEntryId == 6).OnLinkedProject);
+        // 34xx/39xx rangeres foran andre inntektskonti (f.eks. 3200 deltakeravgift) når beløp og navn ikke skiller.
+        Assert.Equal(1L, result[^1].JournalEntryId);
     }
 
     [Fact]

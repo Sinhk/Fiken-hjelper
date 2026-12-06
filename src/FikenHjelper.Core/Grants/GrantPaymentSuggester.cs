@@ -100,6 +100,7 @@ public static class GrantPaymentSuggester
         return result
             .OrderByDescending(s => s.MatchesAmount)
             .ThenByDescending(s => s.NameScore)
+            .ThenByDescending(s => s.Accounts.Any(IsBroadIncomeAccount))
             .ThenByDescending(s => s.OnLinkedProject)
             .ThenBy(s => s.Date, StringComparer.Ordinal)
             .ThenBy(s => s.JournalEntryNumber)
