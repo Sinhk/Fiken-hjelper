@@ -66,14 +66,14 @@ public static class GrantPaymentSuggester
                 continue;
             }
 
-            // En postering kvalifiserer når en inntektslinje ligger på et koblet prosjekt eller (uten prosjekt) på 34xx/39xx.
+            // En postering kvalifiserer når en inntektslinje ligger på et koblet prosjekt, eller på 34xx/39xx
+            // (uansett prosjekt, siden tilskudd og gaver ofte føres på et eget samleprosjekt eller uten prosjekt).
             // Beløp og kontoer regnes deretter som for «mottatt», så tallet ikke endrer seg ved kobling.
             var qualifies = (entry.Lines ?? []).Any(line =>
                 BudgetReportBuilder.TryGetResultAmount(line, out var account, out _)
                 && GrantReportBuilder.IsIncomeAccount(account)
-                && (BudgetReportBuilder.PrimaryProjectId(line) is { } p
-                    ? projects.Contains(p)
-                    : IsBroadIncomeAccount(account)));
+                && (IsBroadIncomeAccount(account)
+                    || (BudgetReportBuilder.PrimaryProjectId(line) is { } p && projects.Contains(p))));
             var amount = GrantReportBuilder.IncomeAmount(entry);
             if (!qualifies || amount <= 0)
             {
@@ -100,6 +100,7 @@ public static class GrantPaymentSuggester
         return result
             .OrderByDescending(s => s.MatchesAmount)
             .ThenByDescending(s => s.NameScore)
+            .ThenByDescending(s => s.OnLinkedProject)
             .ThenBy(s => s.Date, StringComparer.Ordinal)
             .ThenBy(s => s.JournalEntryNumber)
             .ToList();
