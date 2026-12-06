@@ -21,32 +21,34 @@
                 }
                 @foreach (var group in groups)
                 {
-                    <MudText Typo="Typo.overline" HtmlTag="h3" Class="mt-2">@group.Title</MudText>
-                    @foreach (var (project, match) in group.Items)
-                    {
-                        <div>
-                            <MudCheckBox T="bool" Value="selected.Contains(project.ProjectId)"
-                                         ValueChanged="v => Toggle(project.ProjectId, v)" Dense Size="Size.Small">
-                                @project.Name
-                                @if (!string.IsNullOrWhiteSpace(project.Number))
-                                {
-                                    <MudText Inline Typo="Typo.caption" Color="Color.Secondary"> (@project.Number)</MudText>
-                                }
-                                @if (project.Completed)
-                                {
-                                    <MudText Inline Typo="Typo.caption" Color="Color.Secondary"> – avsluttet</MudText>
-                                }
-                                @if (match is { } m)
-                                {
-                                    <MudText Inline Typo="Typo.caption" Color="Color.Primary"> – @(m.Reason == NameMatchReason.Exact ? "samme navn" : $"likhet {m.Score} %")</MudText>
-                                }
-                                @if (UsedBy.TryGetValue(project.ProjectId, out var others))
-                                {
-                                    <MudText Inline Typo="Typo.caption" Color="Color.Warning"> – også koblet til @others</MudText>
-                                }
-                            </MudCheckBox>
-                        </div>
-                    }
+                    <div @key="group.Title">
+                        <MudText Typo="Typo.overline" HtmlTag="h3" Class="mt-2">@group.Title</MudText>
+                        @foreach (var (project, match) in group.Items)
+                        {
+                            <div @key="project.ProjectId">
+                                <MudCheckBox T="bool" Value="selected.Contains(project.ProjectId)"
+                                             ValueChanged="v => Toggle(project.ProjectId, v)" Dense Size="Size.Small">
+                                    @project.Name
+                                    @if (!string.IsNullOrWhiteSpace(project.Number))
+                                    {
+                                        <MudText Inline Typo="Typo.caption" Color="Color.Secondary"> (@project.Number)</MudText>
+                                    }
+                                    @if (project.Completed)
+                                    {
+                                        <MudText Inline Typo="Typo.caption" Color="Color.Secondary"> – avsluttet</MudText>
+                                    }
+                                    @if (match is { } m)
+                                    {
+                                        <MudText Inline Typo="Typo.caption" Color="Color.Primary"> – @(m.Reason == NameMatchReason.Exact ? "samme navn" : $"likhet {m.Score} %")</MudText>
+                                    }
+                                    @if (UsedBy.TryGetValue(project.ProjectId, out var others))
+                                    {
+                                        <MudText Inline Typo="Typo.caption" Color="Color.Warning"> – også koblet til @others</MudText>
+                                    }
+                                </MudCheckBox>
+                            </div>
+                        }
+                    </div>
                 }
             </div>
         </MudStack>
