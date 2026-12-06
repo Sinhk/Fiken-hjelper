@@ -274,7 +274,7 @@ FikenHjelper.slnx
 - **Eksport:** `/tilskudd/eksport?id=…` gir .xlsx (ClosedXML) med fanene *Sammendrag*, *Bruk per konto* og *Bilag*. Oversikten kan også eksporteres med alle tilskudd for et år.
 
 ### Kobling til resten av appen *(implementert i steg 4)*
-- Budsjettsiden (`/budsjett`): merke prosjekter som er finansiert av et tilskudd, med lenke til tilskuddet.
+- Budsjettsiden (`/budsjett`): *(utsatt – vurderes senere for prosjekter med mange tilskudd).*
 - Kvalitetssjekken: «Rapporteringsfrist nærmer seg/er passert», «Brukt mer enn innvilget», «Innvilget, men ikke mottatt etter 60 dager», «Kostnader på prosjektet utenfor bruksperioden».
 - MCP: lesverktøyet `get_grant_status`, så AI-en kan skrive utkast til rapport til tilskuddsgiver eller oppsummering til styremøtet.
 
@@ -283,7 +283,7 @@ FikenHjelper.slnx
   - Modell, `JsonGrantStore` (`grants.json` med `grants.lock`), `GrantReportBuilder` og forslag til utbetalinger (PR #24).
   - `/tilskudd` og `/tilskudd/{id}` med prosjektkobling, utbetalinger og bruk per konto (PR #26).
   - Kopier som tabell og Excel-eksport (PR #28).
-  - Integrasjon (denne PR-en): seksjonen «Tilskudd» i kvalitetssjekken (`GrantCheckRules`, bruker samme «per dato» som siden), merking av prosjekter på `/budsjett` (`GrantProjectLinks`, bare lesing av `grants.json`) og MCP-verktøyet `get_grant_status` (bare lesing, samme datamappe og lås som Web).
+  - Integrasjon (denne PR-en): seksjonen «Tilskudd» i kvalitetssjekken (`GrantCheckRules`, bruker samme «per dato» som siden) og MCP-verktøyet `get_grant_status` (bare lesing, samme datamappe og lås som Web). Merking på `/budsjett` er utsatt.
 - **Gjenstår:**
   - Verifisere mot ekte Fiken på Windows-maskinen: prosjektvelger, forslag til utbetalinger, bruk per konto, kopiering inn i Word og Google Docs, og Excel med norsk språk.
   - Justere grensene for forslagene mot ekte navn og posteringstekster.

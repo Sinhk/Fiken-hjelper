@@ -507,35 +507,6 @@ public sealed class GrantCheckTests : GrantFikenTestBase
     }
 }
 
-public sealed class GrantProjectLinksTests
-{
-    [Fact]
-    public void Build_MapsProjectsToActiveProjectGrants_WithShareDefaultingTo100()
-    {
-        var a = GrantTestData.Project("Zebra", GrantTestData.Kurs);
-        var b = GrantTestData.Project("Alfa", GrantTestData.Kurs, GrantTestData.Leir);
-        b.ProjectShares = new() { [GrantTestData.Kurs] = 25.5m };
-        var rejected = GrantTestData.Project("Avslått", GrantTestData.Leir);
-        rejected.Status = GrantStatus.Rejected;
-        var withdrawn = GrantTestData.Project("Trukket", GrantTestData.Leir);
-        withdrawn.Status = GrantStatus.Withdrawn;
-        var operating = new Grant { Name = "Drift", Kind = GrantKind.Operating };
-
-        var map = GrantProjectLinks.Build([a, b, rejected, withdrawn, operating]);
-
-        var kurs = map[GrantTestData.Kurs];
-        Assert.Equal(["Alfa", "Zebra"], kurs.Select(l => l.Name));
-        Assert.Equal(25.5m, kurs[0].SharePercent);
-        Assert.Equal(100m, kurs[1].SharePercent);
-        Assert.Equal("Tilskudd: Alfa (25,5 %)", kurs[0].Tooltip);
-        Assert.Equal($"tilskudd/{b.Id}", kurs[0].Href);
-        var leir = Assert.Single(map[GrantTestData.Leir]);
-        Assert.Equal("Alfa", leir.Name);
-        Assert.Equal(100m, leir.SharePercent);
-        Assert.False(map.ContainsKey(1));
-    }
-}
-
 public sealed class GrantToolTests : GrantFikenTestBase
 {
     private GrantTools CreateTools(string slug = "test-as", bool withFiken = true)
