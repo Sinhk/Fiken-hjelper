@@ -191,7 +191,7 @@ FikenHjelper.slnx
    - Kreditsaldoer (overbetaling, kreditnota som ikke er motregnet) vises med egen status og trekkes fra summen. Poster der beløpet ikke kan regnes ut sikkert (fremmed valuta, fakturasalg uten treff), merkes «Sjekk» og holdes utenfor summen.
    - Tabulatorseparert tekst bruker tall uten tusenskille (`1234,50`), så regneark leser dem som tall. Markdown bruker `1 234,50`.
    - *Begrensning:* listen viser åpne poster og utestående beløp slik de er i Fiken i dag. En post som ble betalt etter valgt dato, kommer ikke med, og delbetalinger etter valgt dato er trukket fra beløpet. Dette må stå tydelig på siden.
-2. **Tilskuddsgrunnlag** *(størrelse S–M per ordning)* → *implementert som Fase 7 nedenfor (verifisering mot ekte Fiken gjenstår)*
+2. **Tilskuddsgrunnlag** *(størrelse S–M per ordning)* → *implementert som Fase 7 nedenfor*
    - Aktuelt: fylkeskommunalt tilskudd og kommunale tilskudd eller stiftelser. Frifond og momskompensasjon er ikke aktuelle nå.
    - Bygger på Fase 3s summer per konto og prosjekt og xlsx-eksporten derfra.
 3. **Utlegg og reiseregninger fra frivillige** *(størrelse M–L, mest i Fase 4)*
@@ -221,7 +221,7 @@ FikenHjelper.slnx
 
 ---
 
-## Fase 7 – Søknader og tilskudd *(Implementert, steg 1–4. Ikke verifisert mot ekte Fiken ennå)*
+## Fase 7 – Søknader og tilskudd *(Implementert, steg 1–4. Verifisert mot ekte Fiken 06.12.2026)*
 **Mål:** Holde styr på hva kretsen har søkt om, hva som er innvilget, hva som faktisk er utbetalt, og hva pengene er brukt på. Bruken hentes fra Fiken ved at hvert tilskudd kobles til ett eller flere Fiken-prosjekter, på samme måte som budsjettpostene i Fase 3.
 
 **Avgrensning:**
@@ -259,8 +259,9 @@ FikenHjelper.slnx
 - Det er usikkert om tilskudd er ført konsekvent på én konto i Fiken. Appen bygger derfor ikke på en fast tilskuddskonto.
 - «Finn utbetaling i Fiken» viser inntektsposteringer fra vedtaksdato (eller søknadsdato) og utover:
   - på de koblede prosjektene, og
-  - posteringer uten prosjekt på kontoer i 34xx (offentlige tilskudd) og 39xx (andre inntekter), siden driftstilskudd og tilskudd ført uten prosjekt ofte havner der.
-- Rangering: samme beløp som innvilget eller resten av det først, deretter tilskuddsgiverens navn i posteringsteksten (likhetsmatching med `ProjectNameMatcher`), deretter dato. Brukeren huker av, og først da kobles posteringen til tilskuddet.
+  - posteringer på kontoer i 34xx (offentlige tilskudd) og 39xx (andre inntekter) uansett prosjekt. Testingen viste at tilskudd og gaver ofte føres på et eget samleprosjekt, ikke på prosjektet pengene brukes på.
+- Andre inntektskonti på de koblede prosjektene (f.eks. deltakeravgift) skjules som standard når det finnes forslag på 34xx/39xx, og kan vises med en avkrysningsboks. Dialogen har søkefelt (tekst, konto, bilagsnr, beløp).
+- Rangering: samme beløp som innvilget eller resten av det først, deretter tilskuddsgiverens navn i posteringsteksten (likhetsmatching med `ProjectNameMatcher`), deretter 34xx/39xx foran andre inntektskonti, deretter dato. Brukeren huker av, og først da kobles posteringen til tilskuddet.
 - En postering kan bare være koblet til ett tilskudd.
 
 ### Brukergrensesnitt (MudBlazor, ny menylenke «Tilskudd»)
@@ -274,7 +275,7 @@ FikenHjelper.slnx
 - **Eksport:** `/tilskudd/eksport?id=…` gir .xlsx (ClosedXML) med fanene *Sammendrag*, *Bruk per konto* og *Bilag*. Oversikten kan også eksporteres med alle tilskudd for et år.
 
 ### Kobling til resten av appen *(implementert i steg 4)*
-- Budsjettsiden (`/budsjett`): *(utsatt – vurderes senere for prosjekter med mange tilskudd).*
+- Budsjettsiden (`/budsjett`): *utsatt.* Noen prosjekter har mange tilskudd, og det er uklart hvordan de skal fordeles i budsjettvisningen (avklart 06.12.2026).
 - Kvalitetssjekken: «Rapporteringsfrist nærmer seg/er passert», «Brukt mer enn innvilget», «Innvilget, men ikke mottatt etter 60 dager», «Kostnader på prosjektet utenfor bruksperioden».
 - MCP: lesverktøyet `get_grant_status`, så AI-en kan skrive utkast til rapport til tilskuddsgiver eller oppsummering til styremøtet.
 
@@ -284,9 +285,10 @@ FikenHjelper.slnx
   - `/tilskudd` og `/tilskudd/{id}` med prosjektkobling, utbetalinger og bruk per konto (PR #26).
   - Kopier som tabell og Excel-eksport (PR #28).
   - Integrasjon (denne PR-en): seksjonen «Tilskudd» i kvalitetssjekken (`GrantCheckRules`, bruker samme «per dato» som siden) og MCP-verktøyet `get_grant_status` (bare lesing, samme datamappe og lås som Web). Merking på `/budsjett` er utsatt.
+  - Testet mot ekte Fiken 06.12.2026 (bare lesing): prosjektvelger, forslag til utbetalinger, bruk per konto, kontooversikt, kopiering inn i Word/Google Docs, Excel med norsk språk, datovalidering, konflikt mellom faner, kvalitetssjekken og `get_grant_status` over stdio. Funnene er rettet i PR #40 (`DecimalField` med `Adornment`, `@key` i prosjektvelgerne, forslag på 34xx/39xx uansett prosjekt).
 - **Gjenstår:**
-  - Verifisere mot ekte Fiken på Windows-maskinen: prosjektvelger, forslag til utbetalinger, bruk per konto, kopiering inn i Word og Google Docs, og Excel med norsk språk.
-  - Justere grensene for forslagene mot ekte navn og posteringstekster.
+  - Fylle inn frister og vedtaksdato på eksisterende tilskudd, så fristkontrollene i kvalitetssjekken får noe å vise.
+  - Tilskudd på budsjettsiden, når det er avklart hvordan prosjekter med mange tilskudd skal vises.
   - Ende-til-ende-tester når testinfrastrukturen (se Fase 6) finnes.
   - Kontrollen «Kostnader utenfor bruksperioden» ser bare på årene som hentes for tilskuddet (fra tidligste kjente dato), så kostnader i tidligere år fanges ikke.
 
@@ -294,7 +296,7 @@ FikenHjelper.slnx
 1. **Core:** modell, `JsonGrantStore`, `GrantReportBuilder` og forslag til utbetalinger. xUnit-tester med syntetiske data (oppdiktede tilskuddsgivere og beløp).
 2. **Web:** `/tilskudd` og `/tilskudd/{id}` med prosjektkobling, utbetalinger og bruk per konto.
 3. **Rapport:** kopier som tabell og xlsx-eksport.
-4. **Integrasjon:** frister og kontroller i kvalitetssjekken, merking på budsjettsiden og MCP-verktøyet.
+4. **Integrasjon:** frister og kontroller i kvalitetssjekken og MCP-verktøyet (merking på budsjettsiden utsatt).
 
 Hjelp til å rydde: steg 1 får også en enkel lesekontroll som viser hvilke kontoer posteringer som er koblet til tilskudd, faktisk ligger på. Da ser kassereren om føringen er konsekvent, og kan senere velge en fast tilskuddskonto i innstillingene.
 
