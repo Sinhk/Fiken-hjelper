@@ -7,7 +7,7 @@ namespace FikenHjelper.Tests;
 public sealed class FikenPurchasingClientTests
 {
     [Fact]
-    public async Task CreatePurchaseDraftAsync_SendsUnpaidNonCashDraftWithExpenseAccountAndProjectPerLine()
+    public async Task CreatePurchaseDraftAsync_SendsTopLevelProjectIdWhenSetAndOmitsWhenNull()
     {
         using var api = new FakeFikenApi();
         api.On(HttpMethod.Post, "companies/test-as/purchases/drafts", (_, _) =>
@@ -19,24 +19,77 @@ public sealed class FikenPurchasingClientTests
             [
                 new FikenPurchaseDraftLineRequest("Mat", "NONE", "6800", 12550, 12550, 7),
                 new FikenPurchaseDraftLineRequest("Telt", "NONE", "6540", 1000, 1000, null)
-            ]), TestContext.Current.CancellationToken);
+            ],
+            ProjectId: 7), TestContext.Current.CancellationToken);
+
+        await client.CreatePurchaseDraftAsync("test-as", new FikenPurchaseDraftRequest(
+            "2026-11-01", null, null, null, "NOK", null,
+            [new FikenPurchaseDraftLineRequest("Uten prosjekt", "NONE", "6800", 500, 500, null)]),
+            TestContext.Current.CancellationToken);
 
         Assert.Equal(555, result.Id);
-        var call = Assert.Single(api.Calls);
-        Assert.Equal(HttpMethod.Post, call.Method);
-        using var json = JsonDocument.Parse(call.Body!);
+        Assert.Equal(2, api.Calls.Count);
+
+        var withProject = api.Calls[0];
+        Assert.Equal(HttpMethod.Post, withProject.Method);
+        using var json = JsonDocument.Parse(withProject.Body!);
         var root = json.RootElement;
         Assert.False(root.GetProperty("cash").GetBoolean());
         Assert.False(root.GetProperty("paid").GetBoolean());
         Assert.False(root.TryGetProperty("payments", out _));
         Assert.Equal(42, root.GetProperty("contactId").GetInt64());
         Assert.Equal("F-100", root.GetProperty("invoiceNumber").GetString());
+        Assert.Equal(7, root.GetProperty("projectId").GetInt64());
         var first = root.GetProperty("lines")[0];
         Assert.Equal("6800", first.GetProperty("incomeAccount").GetString());
         Assert.Equal(12550, first.GetProperty("net").GetInt64());
         Assert.Equal(12550, first.GetProperty("gross").GetInt64());
         Assert.Equal(7, first.GetProperty("projectId").GetInt64());
         Assert.False(root.GetProperty("lines")[1].TryGetProperty("projectId", out _));
+
+        using var withoutProjectJson = JsonDocument.Parse(api.Calls[1].Body!);
+        Assert.False(withoutProjectJson.RootElement.TryGetProperty("projectId", out _));
+    }
+
+    [Fact]
+    public async Task GetPurchaseDraftsAsync_ParsesTopLevelAndPerLineProject()
+    {
+        using var api = new FakeFikenApi();
+        api.Get("companies/test-as/purchases/drafts", """
+            [
+              {
+                "draftId": 10,
+                "invoiceIssueDate": "2026-12-01",
+                "paid": false,
+                "project": {"projectId": 7, "number": "7", "name": "Landsleir 2026"},
+                "lines": [
+                  {"text": "Mat", "vatType": "NONE", "incomeAccount": "6800", "net": 10000, "gross": 10000,
+                   "project": {"projectId": 7, "number": "7", "name": "Landsleir 2026"}}
+                ]
+              },
+              {
+                "draftId": 11,
+                "paid": false,
+                "lines": [
+                  {"text": "Kake", "vatType": "NONE", "incomeAccount": "6800", "net": 10000, "gross": 10000,
+                   "project": {"projectId": 7, "number": "7", "name": "Landsleir 2026"}},
+                  {"text": "Pizza", "vatType": "NONE", "incomeAccount": "7160", "net": 5000, "gross": 5000,
+                   "project": {"projectId": 8, "number": "8", "name": "Kretsting 2026"}}
+                ]
+              }
+            ]
+            """);
+
+        var drafts = await api.CreateClient().GetPurchaseDraftsAsync("test-as", TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, drafts.Count);
+        Assert.Equal(7, drafts[0].Project?.ProjectId);
+        Assert.Equal("Landsleir 2026", drafts[0].Project?.Name);
+        Assert.Equal(7, drafts[0].Lines![0].Project?.ProjectId);
+
+        Assert.Null(drafts[1].Project);
+        Assert.Equal(7, drafts[1].Lines![0].Project?.ProjectId);
+        Assert.Equal(8, drafts[1].Lines![1].Project?.ProjectId);
     }
 
     [Theory]

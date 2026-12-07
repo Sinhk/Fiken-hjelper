@@ -23,7 +23,7 @@ public sealed class PurchaseLineArgument
     [Description("Beløp i kroner inkl. eventuell mva (brutto), maks to desimaler, f.eks. 1249.50.")]
     public decimal AmountKr { get; set; }
 
-    [Description("Fiken-prosjekt (projectId) for linjen, eller utelat for ingen prosjekt.")]
+    [Description("Fiken-prosjekt (projectId) for linjen, eller utelat for ingen prosjekt. Fiken API lagrer bare ett felles prosjekt per kjøpsutkast; hvis linjene har ulike prosjekter, opprettes utkastet uten prosjekt.")]
     public long? ProjectId { get; set; }
 }
 
@@ -164,9 +164,18 @@ public sealed class PurchaseTools(
                 d.InvoiceNumber,
                 d.InvoiceIssueDate,
                 d.DueDate,
+                projectId = d.Project?.ProjectId,
+                project = d.Project?.Name,
                 grossKr = d.GrossAmount / 100m,
                 attachments = d.Attachments?.Count ?? 0,
-                lines = d.Lines?.Select(l => new { l.Text, l.Account, grossKr = ToolSupport.Kr(l.Gross), project = l.Project?.Name }).ToList()
+                lines = d.Lines?.Select(l => new
+                {
+                    l.Text,
+                    l.Account,
+                    grossKr = ToolSupport.Kr(l.Gross),
+                    projectId = l.Project?.ProjectId,
+                    project = l.Project?.Name
+                }).ToList()
             }).ToList()
         };
     });
@@ -174,7 +183,7 @@ public sealed class PurchaseTools(
     [McpServerTool(Name = "preview_purchase_draft", Title = "Forhåndsvis kjøpsutkast", ReadOnly = true, Idempotent = false, OpenWorld = true)]
     [Description("Validerer et kjøpsutkast og viser nøyaktig hva som vil bli opprettet (uten å skrive noe til Fiken). Gir et confirmationToken (gyldig i 15 min) når alt er gyldig. Vis oppsummeringen og advarslene til brukeren, og kall create_purchase_draft bare etter at brukeren uttrykkelig har sagt ja.")]
     public Task<object> PreviewPurchaseDraft(
-        [Description("Linjer med tekst, kostnadskonto, beløp i kr (brutto) og eventuelt prosjekt per linje.")] PurchaseLineArgument[] lines,
+        [Description("Linjer med tekst, kostnadskonto, beløp i kr (brutto) og eventuelt prosjekt per linje (Fiken API lagrer ett felles prosjekt for utkastet; ved ulike prosjekter opprettes utkastet uten prosjekt).")] PurchaseLineArgument[] lines,
         [Description("Innboksdokument som skal legges ved (fra list_inbox_documents).")] long? inboxDocumentId = null,
         [Description("Flere innboksdokumenter som skal legges ved (fra list_inbox_documents), f.eks. flere kvitteringer på samme refusjon.")] long[]? inboxDocumentIds = null,
         [Description("EHF-dokument som skal legges ved (fra list_ehf_documents). Leverandør, fakturanr., datoer og KID hentes derfra hvis de ikke oppgis.")] long? ehfDocumentId = null,
@@ -278,6 +287,8 @@ public sealed class PurchaseTools(
             issueDate = validation.Request?.InvoiceIssueDate,
             dueDate = validation.Request?.DueDate,
             kid = validation.Request?.Kid,
+            projectId = validation.Request?.ProjectId,
+            projectName = validation.Request?.ProjectId is { } draftPid ? projectNames.GetValueOrDefault(draftPid) : null,
             attachment = attachmentLabels.Count == 0 ? null : string.Join(", ", attachmentLabels),
             attachments = sources.Select(s => new
             {

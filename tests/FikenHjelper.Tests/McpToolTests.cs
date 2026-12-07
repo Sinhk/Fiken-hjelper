@@ -32,7 +32,7 @@ public sealed class McpPurchaseFlowTests : IDisposable
             .Get("companies/test-as/contacts/42", """{"contactId":42,"name":"Rema","supplier":true,"customer":false,"inactive":false}""")
             .Get("companies/test-as/purchases", "[]")
             .Get("companies/test-as/accounts", """[{"code":"6800","name":"Kontorrekvisita"}]""")
-            .Get("companies/test-as/projects", """[{"projectId":7,"number":"7","name":"Landsleir 2026","completed":false}]""")
+            .Get("companies/test-as/projects", """[{"projectId":7,"number":"7","name":"Landsleir 2026","completed":false},{"projectId":8,"number":"8","name":"Kretsting 2026","completed":false}]""")
             .Get("companies/test-as/purchases/drafts", "[]")
             .On(HttpMethod.Get, "companies/test-as/inbox/11", (_, _) => FakeFikenApi.Json(
                 $$"""{"documentId":11,"name":"Faktura Rema","filename":"rema.pdf","status":{{(inboxAlreadyUsed || _inboxUsed ? "true" : "false")}}}"""))
@@ -65,7 +65,13 @@ public sealed class McpPurchaseFlowTests : IDisposable
     private static PurchaseLineArgument[] Lines() =>
     [
         new() { Text = "Mat", Account = "6800", AmountKr = 1000m, ProjectId = 7 },
-        new() { Text = "Diverse", Account = "6800", AmountKr = 249.5m }
+        new() { Text = "Diverse", Account = "6800", AmountKr = 249.5m, ProjectId = 7 }
+    ];
+
+    private static PurchaseLineArgument[] MixedProjectLines() =>
+    [
+        new() { Text = "Mat", Account = "6800", AmountKr = 1000m, ProjectId = 7 },
+        new() { Text = "Diverse", Account = "6800", AmountKr = 249.5m, ProjectId = 8 }
     ];
 
     /// <summary>
@@ -140,7 +146,7 @@ public sealed class McpPurchaseFlowTests : IDisposable
         Assert.Contains(_api.Calls, c => c.Method == HttpMethod.Post && c.PathAndQuery.EndsWith("/purchases/drafts", StringComparison.Ordinal));
         Assert.NotNull(dialog);
         Assert.Contains("Mat: konto 6800 Kontorrekvisita, prosjekt 7 Landsleir 2026", dialog);
-        Assert.Contains("Diverse: konto 6800 Kontorrekvisita, uten prosjekt", dialog);
+        Assert.Contains("Diverse: konto 6800 Kontorrekvisita, prosjekt 7 Landsleir 2026", dialog);
         Assert.Contains("KID 12345678", dialog);
         Assert.Contains("Rema", dialog);
     }
@@ -181,6 +187,8 @@ public sealed class McpPurchaseFlowTests : IDisposable
         Assert.True(preview.GetProperty("valid").GetBoolean());
         Assert.True(preview.GetProperty("writeAllowed").GetBoolean());
         Assert.Equal(1249.5m, preview.GetProperty("totalKr").GetDecimal());
+        Assert.Equal(7, preview.GetProperty("projectId").GetInt64());
+        Assert.Equal("Landsleir 2026", preview.GetProperty("projectName").GetString());
         var token = preview.GetProperty("confirmationToken").GetString();
         Assert.False(string.IsNullOrWhiteSpace(token));
         Assert.DoesNotContain(_api.Calls, c => c.Method == HttpMethod.Post);
@@ -194,8 +202,10 @@ public sealed class McpPurchaseFlowTests : IDisposable
         using var body = JsonDocument.Parse(posts[0].Body!);
         Assert.False(body.RootElement.GetProperty("paid").GetBoolean());
         Assert.False(body.RootElement.GetProperty("cash").GetBoolean());
+        Assert.Equal(7, body.RootElement.GetProperty("projectId").GetInt64());
         Assert.Equal(100000, body.RootElement.GetProperty("lines")[0].GetProperty("gross").GetInt64());
         Assert.Equal(7, body.RootElement.GetProperty("lines")[0].GetProperty("projectId").GetInt64());
+        Assert.Equal(7, body.RootElement.GetProperty("lines")[1].GetProperty("projectId").GetInt64());
         Assert.Equal("/api/v2/companies/test-as/purchases/drafts/99/attachments?inboxDocumentId=11", posts[1].PathAndQuery);
 
         // Tokenet kan bare brukes én gang.
@@ -512,6 +522,79 @@ public sealed class McpPurchaseFlowTests : IDisposable
         Assert.False(preview.GetProperty("valid").GetBoolean());
         Assert.Contains(preview.GetProperty("errors").EnumerateArray(), e => e.GetString()!.Contains("For mange vedlegg"));
         Assert.DoesNotContain(_api.Calls, c => c.PathAndQuery.Contains("/inbox/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task PreviewThenCreate_WithMixedProjects_WarnsAndCreatesDraftWithoutProject()
+    {
+        var tools = CreateTools(testCompany: false, allowList: "test-as");
+        var preview = ToJson(await tools.PreviewPurchaseDraft(
+            MixedProjectLines(),
+            inboxDocumentId: 11,
+            supplierContactId: 42,
+            issueDate: "2026-11-20",
+            ct: TestContext.Current.CancellationToken));
+
+        Assert.True(preview.GetProperty("valid").GetBoolean());
+        Assert.False(preview.TryGetProperty("projectId", out var pidProp) && pidProp.ValueKind != JsonValueKind.Null);
+        var warnings = preview.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).ToList();
+        var mixedWarning = Assert.Single(warnings, w => w.Contains("Fiken API støtter bare ett felles prosjekt"));
+        Assert.Contains("Landsleir 2026", mixedWarning);
+        Assert.Contains("Kretsting 2026", mixedWarning);
+        Assert.Contains("Advarsel: Fiken API støtter bare ett felles prosjekt", preview.GetProperty("summary").GetString()!);
+
+        var token = preview.GetProperty("confirmationToken").GetString()!;
+        var (result, dialog) = await CreateViaClientWithElicitationAsync(tools, token, () => Answer("accept", confirm: true));
+        Assert.NotEqual(true, result.IsError);
+        Assert.Contains("uten prosjekt", dialog!);
+        Assert.Contains("Advarsel: Fiken API støtter bare ett felles prosjekt", dialog!);
+
+        var post = Assert.Single(_api.Calls, c => c.Method == HttpMethod.Post && c.PathAndQuery.EndsWith("/purchases/drafts", StringComparison.Ordinal));
+        using var body = JsonDocument.Parse(post.Body!);
+        Assert.False(body.RootElement.TryGetProperty("projectId", out _));
+        Assert.All(body.RootElement.GetProperty("lines").EnumerateArray(), l => Assert.False(l.TryGetProperty("projectId", out _)));
+    }
+
+    [Fact]
+    public async Task ListPurchaseDrafts_ReturnsTopLevelAndPerLineProjects()
+    {
+        var tools = CreateTools();
+        _api.Get("companies/test-as/purchases/drafts", """
+            [
+              {
+                "draftId": 55,
+                "invoiceNumber": "F-55",
+                "invoiceIssueDate": "2026-11-20",
+                "paid": false,
+                "project": {"projectId": 7, "number": "7", "name": "Landsleir 2026"},
+                "lines": [
+                  {"text": "Mat", "incomeAccount": "6800", "gross": 10000, "project": {"projectId": 7, "number": "7", "name": "Landsleir 2026"}}
+                ]
+              },
+              {
+                "draftId": 56,
+                "paid": false,
+                "lines": [
+                  {"text": "Kake", "incomeAccount": "6800", "gross": 10000, "project": {"projectId": 7, "number": "7", "name": "Landsleir 2026"}},
+                  {"text": "Pizza", "incomeAccount": "7160", "gross": 5000, "project": {"projectId": 8, "number": "8", "name": "Kretsting 2026"}}
+                ]
+              }
+            ]
+            """);
+
+        var list = ToJson(await tools.ListPurchaseDrafts(ct: TestContext.Current.CancellationToken));
+
+        Assert.Equal(2, list.GetProperty("total").GetInt32());
+        var first = list.GetProperty("drafts")[0];
+        Assert.Equal(7, first.GetProperty("projectId").GetInt64());
+        Assert.Equal("Landsleir 2026", first.GetProperty("project").GetString());
+        Assert.Equal(7, first.GetProperty("lines")[0].GetProperty("projectId").GetInt64());
+        Assert.Equal("Landsleir 2026", first.GetProperty("lines")[0].GetProperty("project").GetString());
+
+        var second = list.GetProperty("drafts")[1];
+        Assert.False(second.TryGetProperty("projectId", out var p) && p.ValueKind != JsonValueKind.Null);
+        Assert.Equal(7, second.GetProperty("lines")[0].GetProperty("projectId").GetInt64());
+        Assert.Equal(8, second.GetProperty("lines")[1].GetProperty("projectId").GetInt64());
     }
 
     public void Dispose() => _api.Dispose();

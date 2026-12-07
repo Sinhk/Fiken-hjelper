@@ -222,6 +222,30 @@ public static partial class PurchaseDraftValidator
             lines.Add(new FikenPurchaseDraftLineRequest(text, context.VatType, account, ore, ore, line.ProjectId));
         }
 
+        var distinctProjects = lines.Select(l => l.ProjectId).Distinct().ToList();
+        long? draftProjectId = null;
+        if (distinctProjects.Count == 1)
+        {
+            draftProjectId = distinctProjects[0];
+        }
+        else if (distinctProjects.Count > 1)
+        {
+            var breakdown = string.Join(", ", lines.Select((l, index) =>
+            {
+                var lineLabel = $"linje {index + 1}";
+                if (l.ProjectId is not { } pid)
+                {
+                    return $"{lineLabel}: uten prosjekt";
+                }
+
+                var projectName = projects.TryGetValue(pid, out var p) ? $" {p.Name}" : "";
+                return $"{lineLabel}: prosjekt {pid}{projectName}";
+            }));
+            warnings.Add(
+                $"Fiken API støtter bare ett felles prosjekt per kjøpsutkast, ikke ulike prosjekter per linje ({breakdown}). Utkastet opprettes uten prosjekt – velg prosjekt per linje i Fiken før bokføring.");
+            lines = lines.Select(l => l with { ProjectId = null }).ToList();
+        }
+
         var totalOre = lines.Sum(l => l.Gross);
         var totalKr = totalOre / 100m;
 
@@ -271,7 +295,8 @@ public static partial class PurchaseDraftValidator
                 contactId,
                 "NOK",
                 kid,
-                lines)
+                lines,
+                draftProjectId)
             : null;
 
         return new PurchaseDraftValidation(errors, warnings, request, totalKr);

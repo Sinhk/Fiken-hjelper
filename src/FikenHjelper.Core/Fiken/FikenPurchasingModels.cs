@@ -143,7 +143,8 @@ public sealed record FikenPurchaseDraftRequest(
     [property: JsonPropertyName("contactId")] long? ContactId,
     [property: JsonPropertyName("currency")] string Currency,
     [property: JsonPropertyName("kid")] string? Kid,
-    [property: JsonPropertyName("lines")] IReadOnlyList<FikenPurchaseDraftLineRequest> Lines)
+    [property: JsonPropertyName("lines")] IReadOnlyList<FikenPurchaseDraftLineRequest> Lines,
+    [property: JsonPropertyName("projectId")] long? ProjectId = null)
 {
     [JsonPropertyName("cash")]
     public bool Cash => false;
@@ -169,7 +170,8 @@ public sealed record FikenPurchaseDraft(
     [property: JsonPropertyName("contact")] FikenContact? Contact,
     [property: JsonPropertyName("paid")] bool Paid,
     [property: JsonPropertyName("attachments")] IReadOnlyList<FikenAttachment>? Attachments,
-    [property: JsonPropertyName("lines")] IReadOnlyList<FikenDraftLineResult>? Lines)
+    [property: JsonPropertyName("lines")] IReadOnlyList<FikenDraftLineResult>? Lines,
+    [property: JsonPropertyName("project")] FikenProjectRef? Project = null)
 {
     public long GrossAmount => (Lines ?? []).Sum(l => l.Gross ?? 0);
 }

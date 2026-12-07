@@ -19,6 +19,7 @@ public sealed class PurchaseDraftValidatorTests
         [new FikenAccount("6800", "Kontorrekvisita"), new FikenAccount("6540", "Inventar"), new FikenAccount("1920:10001", "Bank")],
         [
             new FikenProject(7, "7", "Landsleir 2026", null, "2026-01-01", null, false),
+            new FikenProject(8, "8", "Kretsting 2026", null, "2026-01-01", null, false),
             new FikenProject(3, "3", "Landsleir 2025", null, "2025-01-01", "2025-12-31", true)
         ],
         drafts ?? [],
@@ -46,6 +47,7 @@ public sealed class PurchaseDraftValidatorTests
         Assert.Equal("NONE", line.VatType);
         Assert.Equal("Mat til leir", line.Text);
         Assert.Equal(7, line.ProjectId);
+        Assert.Equal(7, result.Request.ProjectId);
         Assert.False(result.Request.Paid);
         Assert.False(result.Request.Cash);
         Assert.Equal("2026-11-20", result.Request.InvoiceIssueDate);
@@ -111,11 +113,12 @@ public sealed class PurchaseDraftValidatorTests
         var ehf = new FikenEhfDocument(22, "unprocessed", "invoice", "EHF-9", "2026-11-10", "2026-11-24", "Rema", "987654321", 42,
             10000, 0, 10000, 10000, "NOK", "12345678", null, null, null, null, null, null);
         var input = new PurchaseDraftInput([PurchaseDocumentSource.Ehf(22)], null, null, null, null, null,
-            [new PurchaseDraftLineInput("Mat", "6800", 60, 7), new PurchaseDraftLineInput("Mat", "6800", 40, null)]);
+            [new PurchaseDraftLineInput("Mat", "6800", 60, 7), new PurchaseDraftLineInput("Mat", "6800", 40, 7)]);
 
         var ok = PurchaseDraftValidator.Validate(input, Context(ehf: ehf, supplier: Supplier));
         Assert.True(ok.IsValid, string.Join("; ", ok.Errors));
         Assert.Equal(42, ok.Request!.ContactId);
+        Assert.Equal(7, ok.Request.ProjectId);
         Assert.Equal("EHF-9", ok.Request.InvoiceNumber);
         Assert.Equal("2026-11-10", ok.Request.InvoiceIssueDate);
         Assert.Equal("2026-11-24", ok.Request.DueDate);
@@ -241,6 +244,76 @@ public sealed class PurchaseDraftValidatorTests
                 supplier: Supplier,
                 inboxDocs: [new FikenInboxDocument(11, "Vedlegg", null, "vedlegg.pdf", false, null, null)]));
         Assert.True(ehfPlusInbox.IsValid, string.Join("; ", ehfPlusInbox.Errors));
+    }
+
+    [Fact]
+    public void UniformProjectsAcrossLines_SetsTopLevelProjectWithoutMixedWarning()
+    {
+        var sameProject = PurchaseDraftValidator.Validate(
+            Input(
+                new PurchaseDraftLineInput("Mat", "6800", 100m, 7),
+                new PurchaseDraftLineInput("Utstyr", "6540", 200m, 7)),
+            Context(supplier: Supplier));
+
+        Assert.True(sameProject.IsValid, string.Join("; ", sameProject.Errors));
+        Assert.Equal(7, sameProject.Request!.ProjectId);
+        Assert.All(sameProject.Request.Lines, l => Assert.Equal(7, l.ProjectId));
+        Assert.DoesNotContain(sameProject.Warnings, w => w.Contains("Fiken API støtter bare ett felles prosjekt"));
+
+        var noProject = PurchaseDraftValidator.Validate(
+            Input(
+                new PurchaseDraftLineInput("Mat", "6800", 100m, null),
+                new PurchaseDraftLineInput("Utstyr", "6540", 200m, null)),
+            Context(supplier: Supplier));
+
+        Assert.True(noProject.IsValid, string.Join("; ", noProject.Errors));
+        Assert.Null(noProject.Request!.ProjectId);
+        Assert.All(noProject.Request.Lines, l => Assert.Null(l.ProjectId));
+        Assert.DoesNotContain(noProject.Warnings, w => w.Contains("Fiken API støtter bare ett felles prosjekt"));
+    }
+
+    [Fact]
+    public void DifferentProjectsOrMixWithNull_ClearsProjectAndAddsWarning()
+    {
+        var differentProjects = PurchaseDraftValidator.Validate(
+            Input(
+                new PurchaseDraftLineInput("Mat", "6800", 100m, 7),
+                new PurchaseDraftLineInput("Reise", "6540", 200m, 8)),
+            Context(supplier: Supplier));
+
+        Assert.True(differentProjects.IsValid, string.Join("; ", differentProjects.Errors));
+        Assert.Null(differentProjects.Request!.ProjectId);
+        Assert.All(differentProjects.Request.Lines, l => Assert.Null(l.ProjectId));
+        var diffWarning = Assert.Single(differentProjects.Warnings, w => w.Contains("Fiken API støtter bare ett felles prosjekt"));
+        Assert.Contains("linje 1: prosjekt 7 Landsleir 2026", diffWarning);
+        Assert.Contains("linje 2: prosjekt 8 Kretsting 2026", diffWarning);
+
+        var mixedWithNull = PurchaseDraftValidator.Validate(
+            Input(
+                new PurchaseDraftLineInput("Mat", "6800", 100m, 7),
+                new PurchaseDraftLineInput("Diverse", "6540", 50m, null)),
+            Context(supplier: Supplier));
+
+        Assert.True(mixedWithNull.IsValid, string.Join("; ", mixedWithNull.Errors));
+        Assert.Null(mixedWithNull.Request!.ProjectId);
+        Assert.All(mixedWithNull.Request.Lines, l => Assert.Null(l.ProjectId));
+        var mixWarning = Assert.Single(mixedWithNull.Warnings, w => w.Contains("Fiken API støtter bare ett felles prosjekt"));
+        Assert.Contains("linje 1: prosjekt 7 Landsleir 2026", mixWarning);
+        Assert.Contains("linje 2: uten prosjekt", mixWarning);
+    }
+
+    [Fact]
+    public void MixedProjectsWithUnknownProject_StillReturnsError()
+    {
+        var result = PurchaseDraftValidator.Validate(
+            Input(
+                new PurchaseDraftLineInput("Mat", "6800", 100m, 7),
+                new PurchaseDraftLineInput("Ukjent", "6540", 50m, 999)),
+            Context(supplier: Supplier));
+
+        Assert.False(result.IsValid);
+        Assert.Null(result.Request);
+        Assert.Contains(result.Errors, e => e.Contains("fant ikke prosjekt 999"));
     }
 }
 
