@@ -20,13 +20,44 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
     private readonly ConcurrentQueue<FikenCreateContactRequest> _createdCustomers = new();
     private readonly ConcurrentQueue<FikenPurchaseDraftRequest> _createdPurchaseDrafts = new();
     private readonly Lock _gate = new();
-    private long _nextId = 500_000;
+    private const long FirstId = 500_000;
+    private long _nextId = FirstId;
 
     public FakeFikenClient()
     {
-        var thisYear = DateTime.Today.Year;
-        SeedDefaults(thisYear);
+        SeedDefaults(DateTime.Today.Year);
     }
+
+    /// <summary>Tømmer alt (data, skrivekall, kalllogg og id-teller) og legger inn standarddataene på nytt.</summary>
+    public void Reset()
+    {
+        lock (_gate)
+        {
+            Companies.Clear();
+            Projects.Clear();
+            Accounts.Clear();
+            IncomeAccounts.Clear();
+            BankAccounts.Clear();
+            Customers.Clear();
+            Suppliers.Clear();
+            JournalEntries.Clear();
+            InvoiceDrafts.Clear();
+            UnsettledInvoices.Clear();
+            InboxDocuments.Clear();
+            EhfDocuments.Clear();
+            Purchases.Clear();
+            Sales.Clear();
+            PurchaseDrafts.Clear();
+            _calls.Clear();
+            _createdInvoiceDrafts.Clear();
+            _createdCustomers.Clear();
+            _createdPurchaseDrafts.Clear();
+            Interlocked.Exchange(ref _nextId, FirstId);
+            SeedDefaults(DateTime.Today.Year);
+        }
+    }
+
+    private long NextId() => Interlocked.Increment(ref _nextId);
 
     // Konfigurerbare data. Listene kan endres fra testene, men bør settes opp før siden åpnes.
     public List<FikenCompany> Companies { get; } = [];
@@ -62,6 +93,15 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
     private static bool IsWriteCall(string name) =>
         name.StartsWith("Create", StringComparison.Ordinal) || name.StartsWith("Attach", StringComparison.Ordinal);
 
+    /// <summary>Samme kontroll som <c>FikenClient.ValidateSlug</c>.</summary>
+    private static void ValidateSlug(string companySlug)
+    {
+        if (string.IsNullOrWhiteSpace(companySlug))
+        {
+            throw new FikenApiException(HttpStatusCode.BadRequest, "Ingen Fiken-foretak valgt. Velg foretak først.");
+        }
+    }
+
     private void Record(string method) => _calls.Enqueue(method);
 
     private static FikenApiException NotFound(string what) =>
@@ -77,20 +117,22 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     public Task<IReadOnlyList<FikenContact>> GetCustomersAsync(string companySlug, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetCustomersAsync));
         lock (_gate)
         {
-            return Task.FromResult<IReadOnlyList<FikenContact>>(Customers.ToArray());
+            return Task.FromResult<IReadOnlyList<FikenContact>>(Customers.Where(c => c.Customer && !c.Inactive).ToArray());
         }
     }
 
     public Task<CreatedResourceResult> CreateCustomerAsync(string companySlug, FikenCreateContactRequest request, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(CreateCustomerAsync));
         _createdCustomers.Enqueue(request);
         lock (_gate)
         {
-            var id = ++_nextId;
+            var id = NextId();
             var number = Customers.Select(c => c.CustomerNumber ?? 0).DefaultIfEmpty(900_000).Max() + 1;
             Customers.Add(new FikenContact(
                 id, request.Name, request.Email, request.OrganizationNumber, number, $"1500:{number}",
@@ -101,6 +143,7 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     public Task<IReadOnlyList<FikenProject>> GetProjectsAsync(string companySlug, bool? completed = null, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetProjectsAsync));
         IReadOnlyList<FikenProject> result = Projects
             .Where(p => completed is null || p.Completed == completed)
@@ -110,18 +153,21 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     public Task<IReadOnlyList<FikenAccount>> GetIncomeAccountsAsync(string companySlug, CancellationToken ct = default, string? apiTokenOverride = null)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetIncomeAccountsAsync));
         return Task.FromResult<IReadOnlyList<FikenAccount>>(IncomeAccounts.ToArray());
     }
 
     public Task<IReadOnlyList<FikenBankAccount>> GetBankAccountsAsync(string companySlug, CancellationToken ct = default, string? apiTokenOverride = null)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetBankAccountsAsync));
-        return Task.FromResult<IReadOnlyList<FikenBankAccount>>(BankAccounts.ToArray());
+        return Task.FromResult<IReadOnlyList<FikenBankAccount>>(BankAccounts.Where(b => !b.Inactive).ToArray());
     }
 
     public Task<IReadOnlyList<FikenInvoiceDraftSummary>> GetInvoiceDraftsAsync(string companySlug, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetInvoiceDraftsAsync));
         lock (_gate)
         {
@@ -131,23 +177,27 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     public Task<CreatedResourceResult> CreateInvoiceDraftAsync(string companySlug, FikenInvoiceDraftRequest request, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(CreateInvoiceDraftAsync));
         _createdInvoiceDrafts.Enqueue(request);
         lock (_gate)
         {
-            var id = ++_nextId;
-            var net = request.Lines.Sum(l => (l.UnitPrice ?? 0) * (long)Math.Round(l.Quantity, MidpointRounding.AwayFromZero));
+            var id = NextId();
+            // Beløp i øre: enhetspris × antall per linje, avrundet til hele øre. Brutto legger på mva etter mvaKode.
+            var net = request.Lines.Sum(l => LineOre(l.UnitPrice, l.Quantity));
+            var gross = request.Lines.Sum(l => LineOre(l.UnitPrice, l.Quantity) + (long)Math.Round(LineOre(l.UnitPrice, l.Quantity) * VatRate(l.VatType), MidpointRounding.AwayFromZero));
             var customer = Customers.FirstOrDefault(c => c.ContactId == request.CustomerId);
             // Duplikatsjekken i appen bruker kunde, prosjekt og fakturatekst, så de tas med her.
             InvoiceDrafts.Add(new FikenInvoiceDraftSummary(
                 id, request.Uuid, request.Type, request.IssueDate, request.DaysUntilDueDate, request.InvoiceText,
-                request.OrderReference, net, net, request.ProjectId, customer is null ? [] : [customer]));
+                request.OrderReference, net, gross, request.ProjectId, customer is null ? [] : [customer]));
             return Task.FromResult(Created(companySlug, "invoices/drafts", id));
         }
     }
 
     public Task<IReadOnlyList<FikenJournalEntry>> GetJournalEntriesAsync(string companySlug, DateOnly from, DateOnly to, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetJournalEntriesAsync));
         IReadOnlyList<FikenJournalEntry> result = JournalEntries
             .Where(e => DateOnly.TryParse(e.Date, CultureInfo.InvariantCulture, out var date) && date >= from && date <= to)
@@ -157,6 +207,7 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     public Task<IReadOnlyList<FikenInvoice>> GetUnsettledInvoicesAsync(string companySlug, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetUnsettledInvoicesAsync));
         return Task.FromResult<IReadOnlyList<FikenInvoice>>(UnsettledInvoices.ToArray());
     }
@@ -165,6 +216,7 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     public Task<IReadOnlyList<FikenInboxDocument>> GetInboxDocumentsAsync(string companySlug, string status = "unused", string? nameContains = null, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetInboxDocumentsAsync));
         IReadOnlyList<FikenInboxDocument> result = InboxDocuments
             .Where(d => status == "all" || (status == "used") == d.Status)
@@ -175,27 +227,37 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     public Task<FikenInboxDocument> GetInboxDocumentAsync(string companySlug, long inboxDocumentId, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetInboxDocumentAsync));
         return Found(InboxDocuments.FirstOrDefault(d => d.DocumentId == inboxDocumentId), "innboksdokumentet");
     }
 
     public Task<IReadOnlyList<FikenEhfDocument>> GetEhfDocumentsAsync(string companySlug, string? status = "unprocessed", DateOnly? issueDateFrom = null, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetEhfDocumentsAsync));
+        if (status is not null && status is not ("unprocessed" or "used" or "processed"))
+        {
+            throw new ArgumentException($"Ugyldig EHF-status '{status}'.", nameof(status));
+        }
+
         IReadOnlyList<FikenEhfDocument> result = EhfDocuments
             .Where(d => status is null || d.Status == status)
+            .Where(d => issueDateFrom is null || !DateOnly.TryParse(d.IssueDate, CultureInfo.InvariantCulture, out var issued) || issued >= issueDateFrom)
             .ToArray();
         return Task.FromResult(result);
     }
 
     public Task<FikenEhfDocument> GetEhfDocumentAsync(string companySlug, long ehfDocumentId, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetEhfDocumentAsync));
         return Found(EhfDocuments.FirstOrDefault(d => d.EhfDocumentId == ehfDocumentId), "EHF-dokumentet");
     }
 
     public Task<IReadOnlyList<FikenPurchase>> GetPurchasesAsync(string companySlug, long? contactId = null, DateOnly? dateFrom = null, DateOnly? dateTo = null, bool? paid = null, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetPurchasesAsync));
         IReadOnlyList<FikenPurchase> result = Purchases
             .Where(p => contactId is null || p.Supplier?.ContactId == contactId)
@@ -207,6 +269,7 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     public Task<IReadOnlyList<FikenSale>> GetSalesAsync(string companySlug, bool? settled = null, DateOnly? dateFrom = null, long? contactId = null, DateOnly? dateTo = null, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetSalesAsync));
         IReadOnlyList<FikenSale> result = Sales
             .Where(s => settled is null || s.Settled == settled)
@@ -218,6 +281,7 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     public Task<FikenTransaction> GetTransactionAsync(string companySlug, long transactionId, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetTransactionAsync));
         var entries = JournalEntries.Where(e => e.TransactionId == transactionId).ToArray();
         return Found(
@@ -227,24 +291,28 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     public Task<FikenJournalEntry> GetJournalEntryAsync(string companySlug, long journalEntryId, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetJournalEntryAsync));
         return Found(JournalEntries.FirstOrDefault(e => e.JournalEntryId == journalEntryId), "posteringen");
     }
 
     public Task<FikenPurchase> GetPurchaseAsync(string companySlug, long purchaseId, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetPurchaseAsync));
         return Found(Purchases.FirstOrDefault(p => p.PurchaseId == purchaseId), "kjøpet");
     }
 
     public Task<FikenSale> GetSaleAsync(string companySlug, long saleId, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetSaleAsync));
         return Found(Sales.FirstOrDefault(s => s.SaleId == saleId), "salget");
     }
 
     public Task<IReadOnlyList<FikenPurchaseDraft>> GetPurchaseDraftsAsync(string companySlug, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetPurchaseDraftsAsync));
         lock (_gate)
         {
@@ -254,11 +322,12 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     public Task<CreatedResourceResult> CreatePurchaseDraftAsync(string companySlug, FikenPurchaseDraftRequest request, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(CreatePurchaseDraftAsync));
         _createdPurchaseDrafts.Enqueue(request);
         lock (_gate)
         {
-            var id = ++_nextId;
+            var id = NextId();
             var contact = Suppliers.FirstOrDefault(s => s.ContactId == request.ContactId);
             PurchaseDrafts.Add(new FikenPurchaseDraft(
                 id, null, request.InvoiceIssueDate, request.DueDate, request.InvoiceNumber, contact, Paid: false, Attachments: [],
@@ -269,12 +338,15 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     public Task<CreatedResourceResult> AttachDocumentToPurchaseDraftAsync(string companySlug, long draftId, PurchaseDocumentSource source, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(AttachDocumentToPurchaseDraftAsync));
-        return Task.FromResult(Created(companySlug, $"purchases/drafts/{draftId}/attachments", ++_nextId));
+        // Som FikenClient: ingen id, bare eventuell Location fra svaret.
+        return Task.FromResult(new CreatedResourceResult(null, null));
     }
 
     public Task<IReadOnlyList<FikenAccount>> GetAccountsAsync(string companySlug, string range, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetAccountsAsync));
         var ranges = ParseRanges(range);
         IReadOnlyList<FikenAccount> result = Accounts
@@ -285,21 +357,24 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     public Task<IReadOnlyList<FikenContact>> GetContactsAsync(string companySlug, string? name = null, string? organizationNumber = null, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetContactsAsync));
         lock (_gate)
         {
-            return Task.FromResult(Filter(Customers.Concat(Suppliers), name, organizationNumber));
+            return Task.FromResult(Filter(Customers.Concat(Suppliers).DistinctBy(c => c.ContactId), name, organizationNumber));
         }
     }
 
     public Task<IReadOnlyList<FikenContact>> GetSuppliersAsync(string companySlug, string? name = null, string? organizationNumber = null, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetSuppliersAsync));
-        return Task.FromResult(Filter(Suppliers, name, organizationNumber));
+        return Task.FromResult(Filter(Suppliers.Where(c => c.Supplier), name, organizationNumber));
     }
 
     public Task<FikenContact> GetContactAsync(string companySlug, long contactId, CancellationToken ct = default)
     {
+        ValidateSlug(companySlug);
         Record(nameof(GetContactAsync));
         lock (_gate)
         {
@@ -315,6 +390,18 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     // ---------- Hjelpere ----------
 
+    private static long LineOre(long? unitPrice, decimal quantity) =>
+        (long)Math.Round((unitPrice ?? 0) * quantity, MidpointRounding.AwayFromZero);
+
+    private static decimal VatRate(string? vatType) => vatType?.ToUpperInvariant() switch
+    {
+        "HIGH" => 0.25m,
+        "MEDIUM" => 0.15m,
+        "LOW" => 0.12m,
+        "RAW_FISH" => 0.1111m,
+        _ => 0m
+    };
+
     private static Task<T> Found<T>(T? value, string what) where T : class =>
         value is null ? Task.FromException<T>(NotFound(what)) : Task.FromResult(value);
 
@@ -327,6 +414,7 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
 
     private static IReadOnlyList<FikenContact> Filter(IEnumerable<FikenContact> source, string? name, string? organizationNumber) =>
         source
+            .Where(c => !c.Inactive)
             .Where(c => string.IsNullOrWhiteSpace(name) || c.Name.Contains(name, StringComparison.CurrentCultureIgnoreCase))
             .Where(c => string.IsNullOrWhiteSpace(organizationNumber) || c.OrganizationNumber == organizationNumber)
             .ToArray();

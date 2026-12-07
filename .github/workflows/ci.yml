@@ -82,7 +82,10 @@ jobs:
 
       - name: Finn Playwright-versjon
         id: playwright
-        run: echo "version=$(grep -oP 'Microsoft.Playwright" Version="\K[^"]+' tests/FikenHjelper.E2ETests/FikenHjelper.E2ETests.csproj)" >> "$GITHUB_OUTPUT"
+        run: |
+          version=$(grep -oP 'Microsoft.Playwright" Version="\K[^"]+' tests/FikenHjelper.E2ETests/FikenHjelper.E2ETests.csproj)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Mellomlagre Playwright-nettlesere
         id: playwright-cache

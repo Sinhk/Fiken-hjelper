@@ -4,13 +4,13 @@ using Microsoft.Playwright;
 
 namespace FikenHjelper.E2ETests;
 
-[Trait("Category", "E2E")]
-public sealed class SmokeTests(PlaywrightFixture fixture) : IClassFixture<PlaywrightFixture>
+[Collection(E2ECollection.Name)]
+public sealed class SmokeTests(PlaywrightFixture fixture) : E2ETestBase(fixture)
 {
     [Fact]
     public async Task Forsiden_laster_og_viser_tilkoblet_foretak()
     {
-        await using var page = await fixture.NewPageAsync();
+        await using var page = await Fixture.NewPageAsync();
 
         await page.GotoAsync("/");
 
@@ -18,14 +18,14 @@ public sealed class SmokeTests(PlaywrightFixture fixture) : IClassFixture<Playwr
         // Fiken regnes som tilkoblet og testforetaket er valgt, uten innlogging.
         await Assertions.Expect(page.Page.Locator(".fh-kpi", new() { HasText = "Standard foretak" }))
             .ToContainTextAsync(FakeFikenClient.DefaultSlug);
-        Assert.Empty(fixture.Fiken.WriteCalls);
+        Assert.Empty(Fixture.Fiken.WriteCalls);
     }
 
     [Fact]
     public async Task Budsjett_viser_data_fra_falsk_fiken_og_er_interaktiv()
     {
         var year = DateTime.Today.Year;
-        await fixture.App.SeedBudgetsAsync(new BudgetData
+        await Fixture.App.SeedBudgetsAsync(new BudgetData
         {
             Years =
             [
@@ -40,14 +40,19 @@ public sealed class SmokeTests(PlaywrightFixture fixture) : IClassFixture<Playwr
                 }
             ]
         });
-        await using var page = await fixture.NewPageAsync();
+        await using var page = await Fixture.NewPageAsync();
 
         await page.GotoAsync("/budsjett");
 
         var table = page.Page.Locator(".budget-table");
         await Assertions.Expect(table).ToContainTextAsync("Sommerleir");
-        // Sommerleir: 50 000 inntekt - 18 000 kostnad = 32 000 kr i regnskapet (se FakeFikenClient).
-        await Assertions.Expect(table.Locator("tr", new() { HasText = "Sommerleir" }).First).ToContainTextAsync("32");
+        // Sommerleir: 50 000 inntekt - 18 000 kostnad = +32 000 kr i regnskapet (se FakeFikenClient).
+        // Kolonnene for nyeste år kommer først: post, budsjett, regnskap. Playwright normaliserer hardt mellomrom.
+        var sommerleir = table.Locator("tbody > tr", new() { Has = page.Page.GetByRole(AriaRole.Button, new() { Name = "Sommerleir" }) });
+        await Assertions.Expect(sommerleir.Locator("td").Nth(1)).ToHaveTextAsync("30 000");
+        await Assertions.Expect(sommerleir.Locator("td").Nth(2)).ToHaveTextAsync("32 000");
+        // Lederkurs: 24 000 - 9 000 = 15 000, så totalen i bunnen er 47 000.
+        await Assertions.Expect(table.Locator("tfoot td").Nth(1)).ToHaveTextAsync("47 000");
 
         // Bevis på interaktivitet: å utvide en post krever en rundtur til Blazor-kretsen på serveren.
         var toggle = table.GetByRole(AriaRole.Button, new() { Name = "Sommerleir" });
@@ -55,7 +60,7 @@ public sealed class SmokeTests(PlaywrightFixture fixture) : IClassFixture<Playwr
         await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "true");
         await Assertions.Expect(table.Locator(".budget-detail")).ToContainTextAsync("Sommerleir");
 
-        Assert.True(fixture.Fiken.CallCount(nameof(FakeFikenClient.GetJournalEntriesAsync)) > 0);
-        Assert.Empty(fixture.Fiken.WriteCalls);
+        Assert.True(Fixture.Fiken.CallCount(nameof(FakeFikenClient.GetJournalEntriesAsync)) > 0);
+        Assert.Empty(Fixture.Fiken.WriteCalls);
     }
 }
