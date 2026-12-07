@@ -33,6 +33,25 @@ public sealed class ProjectNameMatcherTests
         Assert.Equal(expected, ProjectNameMatcher.Score(a, b));
     }
 
+    /// <summary>
+    /// Låser poengene for par nær grensene (60 og 91), slik at en ny versjon av FuzzySharp som endrer
+    /// scoringen, oppdages før forslagene endrer seg.
+    /// </summary>
+    [Theory]
+    [InlineData("Kretsbannerkonkurranse", "Kretskonkurranse", 84)]
+    [InlineData("Kretsbannerkonkurranse 2026", "Kretskonkurranse 2026", 88)]
+    [InlineData("Kretsbannerkonkurranse", "Kretskonkurranse 2026", 74)]
+    [InlineData("Landsleir 2026", "Landsleir 2025", 93)]
+    [InlineData("Landsleir", "Landsleir 2026", 90)]
+    [InlineData("Landsleir 2026", "Vinterleir 2026", 69)]
+    [InlineData("Lederkurs", "Roverkurs", 67)]
+    [InlineData("Lederkurs", "Peffkurs", 59)]
+    [InlineData("Tilskudd landsleir", "Landsleir tilskudd", 95)]
+    public void Score_IsStableNearThresholds(string a, string b, int expected)
+    {
+        Assert.Equal(expected, ProjectNameMatcher.Score(a, b));
+    }
+
     [Fact]
     public void Score_DifferentYearsAreNotTheSameName()
     {
