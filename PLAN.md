@@ -210,7 +210,7 @@ FikenHjelper.slnx
 
 ---
 
-## Testinfrastruktur – ende-til-ende-tester med falsk Fiken *(Planlagt)*
+## Testinfrastruktur – ende-til-ende-tester med falsk Fiken *(Under arbeid)*
 **Mål:** Teste hele flyter i nettleseren (budsjett, prosjektfordeling, fakturautkast) uten innlogging i Fiken og uten testforetak, slik at de kan kjøres på alle maskiner og i CI.
 
 - Erfaring fra QA-runden (PR #23): en enkel falsk `IFikenClient` som registreres etter `AddFikenApiClient()` (siste registrering vinner), pluss `Fiken:CompanySlug`/`Fiken:ApiToken` og en egen `FikenHjelper:DataDirectory`, var nok til å teste fordelingsdialogen manuelt. Startkoden i appen trengte ingen endring.
