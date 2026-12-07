@@ -21,7 +21,8 @@ public static class McpInstructions
         Innkommende fakturaer:
         1. list_ehf_documents og list_inbox_documents viser ubehandlede bilag. get_inbox_document henter filen.
         2. suggest_accounting_and_projects viser hvilke kontoer og prosjekter leverandøren er ført på før, og aktive prosjekter
-           med budsjettposter. Fordel gjerne på flere linjer/prosjekter når fakturaen gjelder flere arrangementer.
+           med budsjettposter. Fordel gjerne på flere linjer/kontoer; merk at Fiken API bare lagrer ett felles prosjekt per kjøpsutkast
+           (gjelder fakturaen flere prosjekter, opprettes utkastet uten prosjekt og prosjekt fordeles per linje i Fiken).
         3. Foreslå konto og prosjekt per linje, forklar kort hvorfor, og la brukeren justere.
         4. preview_purchase_draft → brukeren bekrefter → create_purchase_draft. Flere innboksdokumenter kan legges ved samtidig via inboxDocumentIds i preview_purchase_draft eller attach_document_to_purchase_draft.
 
