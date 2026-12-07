@@ -18,6 +18,8 @@ appsettings.Development.json
 .env
 .env.*
 secrets.json
+.agents/plugins/
+.agents/skills/
 
 # OS / Editor
 .DS_Store
