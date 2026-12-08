@@ -20,15 +20,16 @@ Det gjør at ruteren kjører interaktivt, og da fanger `NavigationLock` også le
 - Nye sider blir interaktive automatisk. Bruk `[ExcludeFromInteractiveRouting]` bare når siden må være statisk.
 - Hver side som bruker MudBlazor har `<MudProviders />` øverst (layouten har ingen).
 
-## Data access
-- Components can inject services directly — EF Core DbContext, file system, server-only APIs. No HTTP API layer needed.
+## Datatilgang
+- Komponenter kan injisere tjenester direkte (filsystem, serveravhengige API-er). Det trengs ikke noe HTTP-API-lag.
 
-## Environment constraints
-- Interactive components run on the server via SignalR. `HttpContext` is available in static components (og under prerendering) but NOT in interactive components during the SignalR circuit lifetime.
+## Miljø og begrensninger
+- Interaktive komponenter kjører på serveren via SignalR. `HttpContext` er tilgjengelig i statiske komponenter og under prerendering, men ikke i interaktive komponenter mens kretsen lever.
 - Bare `App.razor` og sider med `[ExcludeFromInteractiveRouting]` kan stole på `HttpContext` via `[CascadingParameter]`.
-- Browser APIs are not directly available — use `IJSRuntime` interop in interactive components.
+- Nettleser-API-er er ikke direkte tilgjengelige. Bruk `IJSRuntime` i interaktive komponenter.
+- `ISnackbar` er delt av hele kretsen og overlever sidebytter. Meldinger med handling (f.eks. «Angre») må fjernes i `Dispose()`.
 
-## Don'ts
-- Don't add `@rendermode` på enkeltsider: rendermodus settes globalt i `App.razor`.
-- Don't inject `HttpContext` in interactive components — it's not available during SignalR circuit lifetime.
-- Don't fjern `@rendermode` fra `<Routes>`/`<HeadOutlet>` i `App.razor`, ellers slutter `NavigationLock` å virke for interne lenker.
+## Ikke gjør dette
+- Ikke sett `@rendermode` på enkeltsider. Rendermodus settes globalt i `App.razor`.
+- Ikke injiser `HttpContext` i interaktive komponenter. Den er ikke tilgjengelig mens kretsen lever.
+- Ikke fjern `@rendermode` fra `<Routes>` og `<HeadOutlet>` i `App.razor`, ellers slutter `NavigationLock` å virke for interne lenker.
