@@ -54,8 +54,9 @@ internal sealed class InvoicingPage(E2EPage inner) : IAsyncDisposable
     public async Task SelectProjectAsync(string optionText)
     {
         await ProjectCombobox.ClickAsync();
-        await Page.GetByRole(AriaRole.Option, new() { Name = optionText }).ClickAsync();
-        await Assertions.Expect(ProjectCombobox).ToHaveAttributeAsync("placeholder", optionText);
+        await Page.GetByRole(AriaRole.Option, new() { Name = optionText, Exact = true }).ClickAsync();
+        // Verdien viser valget først når serveren har behandlet det og lukket listen (og lagret valget lokalt).
+        await Assertions.Expect(ProjectCombobox).ToHaveValueAsync(optionText);
     }
 
     /// <summary>Kortet i forhåndsvisningen for en mottaker (gruppe).</summary>
@@ -65,6 +66,9 @@ internal sealed class InvoicingPage(E2EPage inner) : IAsyncDisposable
     /// <summary>Tallbrikken i oppsummeringen over forhåndsvisningen (f.eks. «Mangler Fiken-kunde»).</summary>
     public ILocator Kpi(string label) =>
         Page.Locator(".fh-kpi").Filter(new() { Has = Page.GetByText(label, new() { Exact = true }) });
+
+    /// <summary>Selve verdien i en tallbrikke (uten ledeteksten).</summary>
+    public ILocator KpiValue(string label) => Kpi(label).Locator(".fh-kpi-value");
 
     public async Task ConfirmAndCreateAsync()
     {

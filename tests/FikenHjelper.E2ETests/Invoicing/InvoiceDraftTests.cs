@@ -35,10 +35,11 @@ public sealed class InvoiceDraftTests(PlaywrightFixture fixture) : E2ETestBase(f
         await page.FetchEventAsync();
         await page.SelectProjectAsync(Sommerleir);
 
-        // Forhåndsvisningen: Fræna har bare 0 kr og opprettes ikke. Sunndal mangler kunde i Fiken.
-        await Assertions.Expect(page.Kpi("Ikke opprettet – 0 kr")).ToContainTextAsync("1");
+        // Forhåndsvisningen: Fræna har kunde, men bare 0 kr, så 0 kr er det eneste som stopper utkastet.
+        // Sunndal mangler kunde i Fiken.
+        await Assertions.Expect(page.KpiValue("Ikke opprettet – 0 kr")).ToHaveTextAsync("1");
         await Assertions.Expect(page.DraftCard(Fraena)).ToContainTextAsync("Ikke opprettet – 0 kr");
-        await Assertions.Expect(page.Kpi("Mangler Fiken-kunde")).ToContainTextAsync("2");
+        await Assertions.Expect(page.KpiValue("Mangler Fiken-kunde")).ToHaveTextAsync("1");
         await Assertions.Expect(page.CreateButton).ToHaveTextAsync("Opprett 2 fakturautkast i Fiken");
 
         await CreateSunndalCustomerAsync(page);
@@ -66,23 +67,23 @@ public sealed class InvoiceDraftTests(PlaywrightFixture fixture) : E2ETestBase(f
             Assert.Equal(Fixture.Fiken.Projects.Single(p => p.Name == "Sommerleir").ProjectId, d.ProjectId);
             Assert.Equal("12345678903", d.BankAccountNumber);
             Assert.Equal("NOK", d.Currency);
-            Assert.Equal("Deltakeravgift – Kretsleir E2E", d.InvoiceText);
+            Assert.Equal("Deltakeravgift – Arrangement 900001", d.InvoiceText);
             Assert.NotEmpty(d.Lines);
             Assert.All(d.Lines, l =>
             {
                 Assert.Equal("3200", l.IncomeAccount);
                 Assert.Equal("OUTSIDE", l.VatType);
-                Assert.Contains("Kretsleir E2E", l.Comment);
+                Assert.Contains("Arrangement 900001", l.Comment);
             });
         });
-        // Ingen utkast for Fræna (0 kr), og ingen kunde ble opprettet for den.
-        Assert.DoesNotContain(Fixture.Fiken.Customers, c => c.Name == Fraena);
+        // Ingen utkast for Fræna (0 kr), selv om gruppen har kunde i Fiken.
+        Assert.DoesNotContain(drafts, d => d.CustomerId == CustomerNamed(Fraena).ContactId);
         Assert.Equal(3, Fixture.Fiken.CallCount(nameof(FakeFikenClient.CreateInvoiceDraftAsync)));
         Assert.Equal(1, Fixture.Fiken.CallCount(nameof(FakeFikenClient.CreateCustomerAsync)));
     }
 
     [Fact]
-    public async Task Eksisterende_utkast_oppdages_og_ikke_opprettet_pa_nytt()
+    public async Task Eksisterende_utkast_oppdages_og_opprettes_ikke_pa_nytt()
     {
         var sommerleirId = Fixture.Fiken.Projects.Single(p => p.Name == "Sommerleir").ProjectId;
         var molde = CustomerNamed(Molde);
@@ -95,7 +96,7 @@ public sealed class InvoiceDraftTests(PlaywrightFixture fixture) : E2ETestBase(f
         await page.SelectProjectAsync(Sommerleir);
 
         await Assertions.Expect(page.DraftCard(Molde)).ToContainTextAsync("Finnes allerede som utkast i Fiken – opprettes ikke");
-        await Assertions.Expect(page.Kpi("Finnes allerede i Fiken")).ToContainTextAsync("1");
+        await Assertions.Expect(page.KpiValue("Finnes allerede i Fiken")).ToHaveTextAsync("1");
         // Bare Aukra er klar (Sunndal mangler kunde, Fræna er 0 kr).
         await Assertions.Expect(page.CreateButton).ToHaveTextAsync("Opprett 1 fakturautkast i Fiken");
 
@@ -104,6 +105,25 @@ public sealed class InvoiceDraftTests(PlaywrightFixture fixture) : E2ETestBase(f
 
         var draft = Assert.Single(Fixture.Fiken.CreatedInvoiceDrafts);
         Assert.Equal(CustomerNamed(Aukra).ContactId, draft.CustomerId);
+    }
+
+    [Fact]
+    public async Task Eksisterende_utkast_oppdages_uten_prosjekt_pa_fakturateksten()
+    {
+        var molde = CustomerNamed(Molde);
+        // Uten valgt prosjekt sammenligner appen fakturateksten, som er «Deltakeravgift – <arrangement>» som standard.
+        Fixture.Fiken.InvoiceDrafts.Add(new FikenInvoiceDraftSummary(
+            DraftId: 700_002, Uuid: null, Type: "invoice", IssueDate: "2026-11-01", DaysUntilDueDate: 14,
+            InvoiceText: "Deltakeravgift – Arrangement 900001", OrderReference: null, Net: 90_000, Gross: 90_000,
+            ProjectId: null, Customers: [molde]));
+        await using var page = await InvoicingPage.OpenAsync(Fixture);
+
+        await page.FetchEventAsync();
+
+        await Assertions.Expect(page.ProjectCombobox).ToHaveValueAsync(string.Empty);
+        await Assertions.Expect(page.DraftCard(Molde)).ToContainTextAsync("Finnes allerede som utkast i Fiken – opprettes ikke");
+        await Assertions.Expect(page.KpiValue("Finnes allerede i Fiken")).ToHaveTextAsync("1");
+        await Assertions.Expect(page.CreateButton).ToHaveTextAsync("Opprett 1 fakturautkast i Fiken");
     }
 
     [Fact]
@@ -117,7 +137,7 @@ public sealed class InvoiceDraftTests(PlaywrightFixture fixture) : E2ETestBase(f
         Assert.Equal(2, Fixture.Fiken.CreatedInvoiceDrafts.Count);
 
         // Siden leser utkastene på nytt etter kjøringen, så de to er nå flagget som duplikater.
-        await Assertions.Expect(page.Kpi("Finnes allerede i Fiken")).ToContainTextAsync("2");
+        await Assertions.Expect(page.KpiValue("Finnes allerede i Fiken")).ToHaveTextAsync("2");
         await Assertions.Expect(page.DraftCard(Molde)).ToContainTextAsync("Finnes allerede som utkast i Fiken – opprettes ikke");
         await Assertions.Expect(page.CreateButton).ToHaveTextAsync("Opprett 0 fakturautkast i Fiken");
 
@@ -126,11 +146,12 @@ public sealed class InvoiceDraftTests(PlaywrightFixture fixture) : E2ETestBase(f
         await Assertions.Expect(page.Page.GetByText("Ingen utkast er klare for opprettelse.")).ToBeVisibleAsync();
         Assert.Equal(2, Fixture.Fiken.CreatedInvoiceDrafts.Count);
 
-        // Ny innlasting av siden og nytt uthenting av deltakerne: utkastene i Fiken oppdages fortsatt.
+        // Ny innlasting av siden og ny henting av deltakerne: utkastene i Fiken oppdages fortsatt.
         await page.ReloadAsync();
         await page.FetchEventAsync();
-        await page.SelectProjectAsync(Sommerleir);
-        await Assertions.Expect(page.Kpi("Finnes allerede i Fiken")).ToContainTextAsync("2");
+        // Prosjektvalget er gjenopprettet fra de lagrede valgene for arrangementet.
+        await Assertions.Expect(page.ProjectCombobox).ToHaveValueAsync(Sommerleir);
+        await Assertions.Expect(page.KpiValue("Finnes allerede i Fiken")).ToHaveTextAsync("2");
         await Assertions.Expect(page.CreateButton).ToHaveTextAsync("Opprett 0 fakturautkast i Fiken");
         Assert.Equal(2, Fixture.Fiken.CreatedInvoiceDrafts.Count);
         Assert.Equal(2, Fixture.Fiken.InvoiceDrafts.Count);
@@ -145,7 +166,7 @@ public sealed class InvoiceDraftTests(PlaywrightFixture fixture) : E2ETestBase(f
         await Assertions.Expect(page.Page.GetByRole(AriaRole.Heading, new() { Name = "Forhåndsvisning av fakturautkast" })).ToBeVisibleAsync();
 
         // Stab (0 kr) i demodata: grupper med bare 0 kr vises som «ikke opprettet».
-        await Assertions.Expect(page.Kpi("Ikke opprettet – 0 kr")).ToBeVisibleAsync();
+        await Assertions.Expect(page.KpiValue("Ikke opprettet – 0 kr")).ToBeVisibleAsync();
         // Knappen er avslått, med begrunnelsen ved siden av, og bekreftelsen kan ikke krysses av.
         await Assertions.Expect(page.CreateButton).ToBeDisabledAsync();
         await Assertions.Expect(page.Page.Locator("#create-drafts-blocked")).ToHaveTextAsync(DraftCreationGuard.DemoDataMessage);
