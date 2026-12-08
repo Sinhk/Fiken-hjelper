@@ -486,6 +486,14 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
                 Inactive: false, DaysUntilInvoicingDueDate: 14, Groups: null));
         }
 
+        // Kunder for speidergruppene i FakeMinSpeidingClient (Sunndal og Fræna har ingen med vilje).
+        Customers.Add(new FikenContact(
+            200_101, FakeMinSpeidingClient.MoldeGroup, "kasserer.molde@example.no", null, 900_101, "1500:900101",
+            Customer: true, Supplier: false, Inactive: false, DaysUntilInvoicingDueDate: 14, Groups: null));
+        Customers.Add(new FikenContact(
+            200_102, FakeMinSpeidingClient.AukraGroup, "kasserer.aukra@example.no", null, 900_102, "1500:900102",
+            Customer: true, Supplier: false, Inactive: false, DaysUntilInvoicingDueDate: 14, Groups: null));
+
         // Debet er positivt og kredit negativt i øre. Resultatbidrag i kroner er -beløp/100 (se BudgetReportBuilder).
         foreach (var y in new[] { year, year - 1 })
         {

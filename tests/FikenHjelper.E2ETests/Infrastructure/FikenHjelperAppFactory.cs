@@ -3,6 +3,7 @@ using System.Text.Json;
 using FikenHjelper.Core.Budgeting;
 using FikenHjelper.Core.Fiken;
 using FikenHjelper.Core.Grants;
+using FikenHjelper.Core.MinSpeiding;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -43,6 +44,9 @@ public sealed class FikenHjelperAppFactory : WebApplicationFactory<Program>
     /// <summary>Den falske Fiken-klienten appen bruker. Endre dataene før siden åpnes.</summary>
     public FakeFikenClient Fiken { get; } = new();
 
+    /// <summary>Falsk Min speiding: gir et arrangement med syntetiske deltakere uten nettverkskall.</summary>
+    public FakeMinSpeidingClient MinSpeiding { get; } = new();
+
     /// <summary>Midlertidig datamappe for denne fabrikken (slettes ved Dispose).</summary>
     public string DataDirectory { get; }
 
@@ -80,6 +84,7 @@ public sealed class FikenHjelperAppFactory : WebApplicationFactory<Program>
     public void Reset()
     {
         Fiken.Reset();
+        MinSpeiding.Reset();
         if (_started)
         {
             Services.GetRequiredService<FikenDataCache>().Clear();
@@ -141,6 +146,9 @@ public sealed class FikenHjelperAppFactory : WebApplicationFactory<Program>
             // men registreres eksplisitt for å være uavhengig av det.
             services.AddSingleton(Fiken);
             services.AddSingleton<IFikenClient>(sp => sp.GetRequiredService<FakeFikenClient>());
+            // Overstyrer den typede HttpClient-registreringen (AddHttpClient<IMinSpeidingClient, MinSpeidingClient>).
+            services.AddSingleton(MinSpeiding);
+            services.AddSingleton<IMinSpeidingClient>(sp => sp.GetRequiredService<FakeMinSpeidingClient>());
             services.AddTransient<IFikenPurchasingClient>(sp => sp.GetRequiredService<FakeFikenClient>());
 
             // Ingen utgående nett: alle HttpClient-er får en handler som kaster og husker kallet.
