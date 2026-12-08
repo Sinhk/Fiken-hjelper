@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using FikenHjelper.Core.MinSpeiding;
 
 namespace FikenHjelper.E2ETests.Infrastructure;
@@ -21,14 +22,20 @@ public sealed class FakeMinSpeidingClient : IMinSpeidingClient
         Event = DefaultEvent();
     }
 
-    /// <summary>Arrangementet som returneres. <see cref="MinSpeidingEventLoadResult.ProjectId"/> erstattes med prosjekt-ID-en som ble oppgitt.</summary>
+    /// <summary>Arrangementet som returneres. Prosjekt-ID (trimmet), tittel og om spørsmål er tilgjengelige settes som i ekte klient.</summary>
     public MinSpeidingEventLoadResult Event { get; set; }
+
+    /// <summary>
+    /// Tittel som returneres. Uten verdi brukes «Arrangement {prosjekt-ID}», som ekte parser gir uten spørsmålsnøkkel.
+    /// </summary>
+    public string? EventTitleOverride { get; set; }
 
     public IReadOnlyList<MinSpeidingCall> Calls => _calls.ToArray();
 
     public void Reset()
     {
         Event = DefaultEvent();
+        EventTitleOverride = null;
         _calls.Clear();
     }
 
@@ -39,8 +46,25 @@ public sealed class FakeMinSpeidingClient : IMinSpeidingClient
         string? baseUrlOverride = null,
         CancellationToken ct = default)
     {
-        _calls.Enqueue(new MinSpeidingCall(projectId, participantsApiKey));
-        return Task.FromResult(Event with { ProjectId = projectId });
+        // Samme kontroller og meldinger som MinSpeidingClient.
+        if (string.IsNullOrWhiteSpace(projectId))
+        {
+            throw new MinSpeidingApiException(HttpStatusCode.BadRequest, "Prosjekt-ID fra Min speiding må fylles ut.");
+        }
+
+        if (string.IsNullOrWhiteSpace(participantsApiKey))
+        {
+            throw new MinSpeidingApiException(HttpStatusCode.Unauthorized, "API-nøkkel for deltakerlisten (/project/get/participants) må fylles ut.");
+        }
+
+        var id = projectId.Trim();
+        _calls.Enqueue(new MinSpeidingCall(id, participantsApiKey));
+        return Task.FromResult(Event with
+        {
+            ProjectId = id,
+            EventTitle = EventTitleOverride ?? $"Arrangement {id}",
+            QuestionsEndpointAvailable = !string.IsNullOrWhiteSpace(questionsApiKey)
+        });
     }
 
     /// <summary>
@@ -92,7 +116,7 @@ public sealed class FakeMinSpeidingClient : IMinSpeidingClient
 
         return new MinSpeidingEventLoadResult(
             ProjectId: "900001",
-            EventTitle: "Kretsleir E2E",
+            EventTitle: "Arrangement 900001",
             Participants: participants,
             FeeCategories: categories,
             FeeLabels: new Dictionary<string, string> { ["201"] = speider, ["202"] = leder, ["203"] = stab },
