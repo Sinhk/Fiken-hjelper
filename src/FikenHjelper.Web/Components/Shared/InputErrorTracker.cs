@@ -10,15 +10,14 @@ public sealed class InputErrorTracker
 
     public bool HasErrors => _invalid.Count > 0;
 
+    /// <summary>Utløses når et felt går fra gyldig til ugyldig eller omvendt, så en side kan tegnes på nytt (f.eks. deaktivere en knapp).</summary>
+    public event Action? Changed;
+
     public void Report(object source, bool invalid)
     {
-        if (invalid)
+        if (invalid ? _invalid.Add(source) : _invalid.Remove(source))
         {
-            _invalid.Add(source);
-        }
-        else
-        {
-            _invalid.Remove(source);
+            Changed?.Invoke();
         }
     }
 }
