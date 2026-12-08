@@ -13,13 +13,27 @@ public sealed class BudgetSetupTests(PlaywrightFixture fixture) : E2ETestBase(fi
     {
         await Fixture.App.SeedBudgetsAsync(BudgetTestData.Create());
         var page = await Fixture.NewPageAsync();
-        await page.GotoAsync("/budsjett/oppsett");
-        // Budsjettpostene er lastet når navnefeltene finnes.
-        await Assertions.Expect(page.Page.GetByLabel("Navn på budsjettpost")).ToHaveCountAsync(3);
-        return page;
+        try
+        {
+            await page.GotoAsync("/budsjett/oppsett");
+            // Budsjettpostene og prosjektene fra Fiken er lastet når navnefeltene og chippen finnes.
+            await Assertions.Expect(page.Page.GetByLabel("Navn på budsjettpost")).ToHaveCountAsync(3);
+            await Assertions.Expect(KursRow(page.Page)).ToContainTextAsync("Lederkurs");
+            return page;
+        }
+        catch
+        {
+            await page.DisposeAsync();
+            throw;
+        }
     }
 
-    private static async Task SaveAsync(IPage page)
+    /// <summary>Tabellraden for posten «Kurs» (finnes via slett-knappen, siden feltverdier ikke er tekst).</summary>
+    private static ILocator KursRow(IPage page) =>
+        page.GetByRole(AriaRole.Row).Filter(new() { Has = page.GetByRole(AriaRole.Button, new() { Name = $"Slett {BudgetTestData.Kurs}" }) });
+
+    /// <summary>Klikker «Lagre» og venter på bekreftelsen.</summary>
+    private static async Task ClickSaveAsync(IPage page)
     {
         await page.GetByRole(AriaRole.Button, new() { Name = "Lagre" }).ClickAsync();
         await Assertions.Expect(page.GetByText("Budsjettet er lagret.")).ToBeVisibleAsync();
@@ -37,12 +51,16 @@ public sealed class BudgetSetupTests(PlaywrightFixture fixture) : E2ETestBase(fi
         var amount = p.GetByLabel("Budsjett for Lederkurs og opplæring");
         await amount.FillAsync("15000");
         await amount.PressAsync("Tab");
+        // Formateringen skjer på serveren når feltet forlates, så den viser at beløpet er mottatt.
+        await Assertions.Expect(amount).ToHaveValueAsync(new System.Text.RegularExpressions.Regex(@"^15\s000$"));
+        await Assertions.Expect(p.GetByRole(AriaRole.Row).Filter(new() { HasText = "Budsjettert resultat" }))
+            .ToContainTextAsync("47 000");
 
         await Assertions.Expect(p.GetByText("Ulagrede endringer")).ToBeVisibleAsync();
         // Ingenting er skrevet før «Lagre».
         Assert.Contains(BudgetTestData.Kurs, (await BudgetTestData.LoadAsync(Fixture)).FindYear(Year)!.Lines.Select(l => l.Name));
 
-        await SaveAsync(p);
+        await ClickSaveAsync(p);
 
         var saved = (await BudgetTestData.LoadAsync(Fixture)).FindYear(Year)!.Lines;
         var line = Assert.Single(saved, l => l.Name == "Lederkurs og opplæring");
@@ -75,7 +93,7 @@ public sealed class BudgetSetupTests(PlaywrightFixture fixture) : E2ETestBase(fi
         // Aldri lagret, så filen har hele tiden hatt alle tre.
         Assert.Equal(3, (await BudgetTestData.LoadAsync(Fixture)).FindYear(Year)!.Lines.Count);
 
-        await SaveAsync(p);
+        await ClickSaveAsync(p);
         Assert.Equal(
             [BudgetTestData.SommerleirInntekt, BudgetTestData.SommerleirKostnad, BudgetTestData.Kurs],
             (await BudgetTestData.LoadAsync(Fixture)).FindYear(Year)!.Lines.Select(l => l.Name));
@@ -89,7 +107,7 @@ public sealed class BudgetSetupTests(PlaywrightFixture fixture) : E2ETestBase(fi
 
         await p.GetByRole(AriaRole.Button, new() { Name = $"Slett {BudgetTestData.Kurs}" }).ClickAsync();
         await Assertions.Expect(p.GetByLabel("Navn på budsjettpost")).ToHaveCountAsync(2);
-        await SaveAsync(p);
+        await ClickSaveAsync(p);
 
         var lines = (await BudgetTestData.LoadAsync(Fixture)).FindYear(Year)!.Lines;
         Assert.DoesNotContain(lines, l => l.Name == BudgetTestData.Kurs);
@@ -101,18 +119,19 @@ public sealed class BudgetSetupTests(PlaywrightFixture fixture) : E2ETestBase(fi
     {
         await using var page = await OpenSetupAsync();
         var p = page.Page;
-        // Bare posten «Kurs» er koblet til Lederkurs. Lukkeknappen i chippen har ingen egen etikett.
-        var chip = p.Locator(".mud-chip", new() { HasText = "Lederkurs" });
-        await Assertions.Expect(chip).ToBeVisibleAsync();
+        // Bare posten «Kurs» er koblet til Lederkurs. Chippens lukkeknapp heter «Fjern» (NorwegianMudLocalizer).
+        var row = KursRow(p);
+        var removeLink = row.GetByRole(AriaRole.Button, new() { Name = "Fjern" });
+        await Assertions.Expect(row).ToContainTextAsync("Lederkurs");
 
-        await chip.Locator("button").ClickAsync();
-        await Assertions.Expect(chip).ToBeHiddenAsync();
+        await removeLink.ClickAsync();
+        await Assertions.Expect(row).Not.ToContainTextAsync("Lederkurs");
         await Assertions.Expect(p.GetByText("Fjernet koblingen til «Lederkurs» fra «Kurs».")).ToBeVisibleAsync();
 
         await p.GetByRole(AriaRole.Button, new() { Name = "Angre" }).ClickAsync();
-        await Assertions.Expect(chip).ToBeVisibleAsync();
+        await Assertions.Expect(row).ToContainTextAsync("Lederkurs");
 
-        await SaveAsync(p);
+        await ClickSaveAsync(p);
         var kurs = (await BudgetTestData.LoadAsync(Fixture)).FindYear(Year)!.Lines.Single(l => l.Name == BudgetTestData.Kurs);
         Assert.Equal([FakeFikenClient.ProjectIds.Lederkurs], kurs.ProjectIds);
     }
@@ -149,25 +168,26 @@ public sealed class BudgetSetupTests(PlaywrightFixture fixture) : E2ETestBase(fi
     {
         await using var page = await OpenSetupAsync();
         var p = page.Page;
-        var dialogTypes = new List<string>();
-        p.Dialog += (_, dialog) =>
+        var dialogType = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        p.Dialog += async (_, dialog) =>
         {
-            lock (dialogTypes)
-            {
-                dialogTypes.Add(dialog.Type);
-            }
-
-            _ = dialog.DismissAsync();
+            var type = dialog.Type;
+            await dialog.DismissAsync();
+            dialogType.TrySetResult(type);
         };
         await p.GetByRole(AriaRole.Button, new() { Name = "Legg til post" }).ClickAsync();
         await Assertions.Expect(p.GetByText("Ulagrede endringer").First).ToBeVisibleAsync();
+        // NavigationLock kobler på nettleserlytteren etter at siden er tegnet på nytt (én rundtur til serveren).
+        // Endring nummer to gir en ny rundtur, og meldinger til nettleseren kommer i rekkefølge, så da er lytteren på plass.
+        await p.GetByRole(AriaRole.Button, new() { Name = "Legg til post" }).ClickAsync();
+        await Assertions.Expect(p.GetByLabel("Navn på budsjettpost")).ToHaveCountAsync(5);
 
         // Ekte sidenavigasjon (ikke Blazor-ruting) gir nettleserens «forlate siden?»-dialog, som vi avviser.
         await p.EvaluateAsync("() => { window.location.href = '/'; }");
-        await Assertions.Expect(p.GetByText("Ulagrede endringer").First).ToBeVisibleAsync();
-        lock (dialogTypes)
-        {
-            Assert.Contains("beforeunload", dialogTypes);
-        }
+
+        Assert.Equal("beforeunload", await dialogType.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        // Avvist: vi er fortsatt på oppsettsiden med endringene i behold.
+        await Assertions.Expect(p).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/budsjett/oppsett$"));
+        await Assertions.Expect(p.GetByLabel("Navn på budsjettpost")).ToHaveCountAsync(5);
     }
 }
