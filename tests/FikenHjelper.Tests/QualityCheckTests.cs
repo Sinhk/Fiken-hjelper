@@ -292,6 +292,61 @@ public sealed class QualityCheckRulesTests
     }
 
     [Fact]
+    public void CreditNoteThatIsNotOffset_IsShownSeparatelyInSummary()
+    {
+        // Forfalt kjøp og kreditnota på samme beløp som ikke er motregnet: totalen blir lav,
+        // men forfalt er høy. Kreditsaldoen må vises for at tallene skal henge sammen.
+        var purchases = new[]
+        {
+            Purchase(1, "2026-10-01", "2026-10-15", [500000]),
+            Purchase(2, "2026-10-05", "2026-10-19", [-500000], identifier: "K-1"),
+            Purchase(3, "2026-12-01", "2027-01-15", [20000], identifier: "F-3")
+        };
+
+        var section = QualityCheckRules.BuildSupplierPurchaseSection(purchases, Ref);
+
+        Assert.Equal(20000, section.TotalOre);
+        Assert.Equal(500000, section.OverdueOre);
+        Assert.Equal(1, section.CreditCount);
+        Assert.Equal(-500000, section.CreditOre);
+
+        var report = new QualityCheckReport(Ref, DateTimeOffset.UnixEpoch, [section]);
+        var lines = QualityCheckTextFormatter.ToTabSeparated(report).Split('\n');
+        Assert.Contains(
+            "Ubetalte kjøp: 3 stk, 200,00 kr (forfalt: 1 stk, 5 000,00 kr; kreditsaldo: 1 stk, -5 000,00 kr)",
+            lines);
+    }
+
+    [Theory]
+    [InlineData("2026-06-23", 177)]  // gammelt utlegg uten forfall: forfalt
+    [InlineData("2026-12-17", null)] // 14 dager etter = referansedato: ikke forfalt
+    [InlineData("2026-12-16", 1)]
+    public void SupplierPurchaseWithoutDueDate_IsOverdue14DaysAfterPurchaseDate(string date, int? expectedDays)
+    {
+        var section = QualityCheckRules.BuildSupplierPurchaseSection(
+            [Purchase(1, date, due: null, [86900], identifier: null)],
+            Ref);
+
+        var finding = Assert.Single(section.Findings);
+        Assert.Null(finding.DueDate);
+        Assert.Equal(expectedDays, finding.DaysOverdue);
+        Assert.Equal(expectedDays is null ? QualityStatus.Open : QualityStatus.Overdue, finding.Status);
+        Assert.Contains("Mangler forfallsdato", finding.Note);
+    }
+
+    [Fact]
+    public void CreditNoteWithoutDueDate_HasNoMissingDueDateNote()
+    {
+        var section = QualityCheckRules.BuildSupplierPurchaseSection(
+            [Purchase(1, "2026-06-01", due: null, [-10000])],
+            Ref);
+
+        var finding = Assert.Single(section.Findings);
+        Assert.Equal(QualityStatus.Credit, finding.Status);
+        Assert.DoesNotContain("forfallsdato", finding.Note);
+    }
+
+    [Fact]
     public void SupplierPurchases_ForeignCurrencyGivesUnknownAmount()
     {
         var purchase = Purchase(1, "2026-11-01", "2026-11-15", [0]) with

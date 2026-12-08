@@ -95,6 +95,10 @@
                                 {
                                     <span> · forfalt @section.OverdueCount stk, @Kr(section.OverdueOre) kr</span>
                                 }
+                                @if (section.CreditCount > 0)
+                                {
+                                    <span> · kreditsaldo @section.CreditCount stk, @Kr(section.CreditOre) kr</span>
+                                }
                                 @if (section.UnknownAmountCount > 0)
                                 {
                                     <span> · @section.UnknownAmountCount med ukjent beløp</span>

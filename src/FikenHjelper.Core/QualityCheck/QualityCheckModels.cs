@@ -56,6 +56,11 @@ public sealed record QualityCheckSection(
 
     public int OverdueCount => Findings.Count(f => f.Status == QualityStatus.Overdue);
 
+    /// <summary>Sum av kreditsaldoer (negativt tall). Er med i <see cref="TotalOre"/>, men ikke i <see cref="OverdueOre"/>.</summary>
+    public long CreditOre => Findings.Where(f => f.Status == QualityStatus.Credit).Sum(f => f.OutstandingOre ?? 0);
+
+    public int CreditCount => Findings.Count(f => f.Status == QualityStatus.Credit);
+
     public QualityStatus Status => Findings.Count == 0
         ? QualityStatus.Ok
         : Findings.Max(f => f.Status);

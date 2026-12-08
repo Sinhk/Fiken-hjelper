@@ -11,6 +11,9 @@ public static class QualityCheckRules
 {
     private const string InvoiceSaleKind = "invoice";
 
+    /// <summary>Kjøp uten forfallsdato regnes som forfalt så mange dager etter kjøpsdatoen.</summary>
+    public const int MissingDueDateGraceDays = 14;
+
     private static readonly StringComparer NorwegianComparer =
         StringComparer.Create(CultureInfo.GetCultureInfo("nb-NO"), ignoreCase: true);
 
@@ -176,16 +179,29 @@ public static class QualityCheckRules
                 ? $"Kjøp (id {purchase.PurchaseId.ToString(CultureInfo.InvariantCulture)})"
                 : $"Kjøp {purchase.Identifier}";
 
+            // Utlegg og tilskudd til grupper registreres ofte uten forfallsdato. Uten en regel ville de
+            // stått som «Åpen» for alltid, så de regnes som forfalt en fast tid etter kjøpsdatoen.
+            var dueDate = ParseDate(purchase.DueDate);
+            DateOnly? assumedDueDate = dueDate is null && date is { } d && outstanding > 0
+                ? d.AddDays(MissingDueDateGraceDays)
+                : null;
+            var note = outstanding is null
+                ? "Beløp i fremmed valuta eller mangler; sjekk i Fiken."
+                : assumedDueDate is not null
+                    ? $"Mangler forfallsdato i Fiken; regnet som forfalt {MissingDueDateGraceDays} dager etter kjøpsdato."
+                    : null;
+
             findings.Add(CreateFinding(
                 reference,
                 purchase.Supplier?.Name,
                 date,
-                ParseDate(purchase.DueDate),
+                dueDate,
                 outstanding,
                 purchase.Projects,
                 referenceDate,
                 purchase.PurchaseId,
-                outstanding is null ? "Beløp i fremmed valuta eller mangler; sjekk i Fiken." : null));
+                note,
+                overdueFrom: assumedDueDate));
         }
 
         return new QualityCheckSection(
@@ -323,9 +339,10 @@ public static class QualityCheckRules
         DateOnly referenceDate,
         long fikenId,
         string? note = null,
-        QualityStatus? statusOverride = null)
+        QualityStatus? statusOverride = null,
+        DateOnly? overdueFrom = null)
     {
-        var daysOverdue = outstanding > 0 ? DaysOverdue(dueDate, referenceDate) : null;
+        var daysOverdue = outstanding > 0 ? DaysOverdue(dueDate ?? overdueFrom, referenceDate) : null;
         var status = statusOverride ?? outstanding switch
         {
             null => QualityStatus.CheckManually,

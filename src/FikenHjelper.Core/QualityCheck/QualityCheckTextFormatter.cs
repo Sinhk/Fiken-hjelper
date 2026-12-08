@@ -270,9 +270,20 @@ public static class QualityCheckTextFormatter
         }
 
         var text = $"{section.Title}: {section.Findings.Count} stk, {FormatKroner(section.TotalOre)} kr";
+        var details = new List<string>();
         if (section.OverdueCount > 0)
         {
-            text += $" (forfalt: {section.OverdueCount} stk, {FormatKroner(section.OverdueOre)} kr)";
+            details.Add($"forfalt: {section.OverdueCount} stk, {FormatKroner(section.OverdueOre)} kr");
+        }
+
+        if (section.CreditCount > 0)
+        {
+            details.Add($"kreditsaldo: {section.CreditCount} stk, {FormatKroner(section.CreditOre)} kr");
+        }
+
+        if (details.Count > 0)
+        {
+            text += $" ({string.Join("; ", details)})";
         }
 
         if (section.UnknownAmountCount > 0)
