@@ -188,7 +188,7 @@ public static class QualityCheckRules
             var note = outstanding is null
                 ? "Beløp i fremmed valuta eller mangler; sjekk i Fiken."
                 : assumedDueDate is not null
-                    ? $"Mangler forfallsdato i Fiken; regnet som forfalt {MissingDueDateGraceDays} dager etter kjøpsdato."
+                    ? $"Mangler forfallsdato i Fiken; regnes som forfalt {MissingDueDateGraceDays} dager etter kjøpsdato."
                     : null;
 
             findings.Add(CreateFinding(
@@ -384,11 +384,13 @@ public static class QualityCheckRules
         return string.Join(", ", names);
     }
 
-    /// <summary>Forfalte først (eldst forfall øverst), så poster som må sjekkes, kreditsaldoer og åpne.</summary>
+    /// <summary>Forfalte først (flest dager over forfall øverst, også når forfallet er antatt), så poster som må sjekkes, kreditsaldoer og åpne.</summary>
     private static IReadOnlyList<QualityFinding> Sort(List<QualityFinding> findings) =>
         findings
             .OrderByDescending(f => f.Status)
+            .ThenByDescending(f => f.DaysOverdue ?? -1)
             .ThenBy(f => f.DueDate ?? DateOnly.MaxValue)
+            .ThenBy(f => f.Date ?? DateOnly.MaxValue)
             .ThenBy(f => f.Counterparty, NorwegianComparer)
             .ThenBy(f => f.Reference, StringComparer.Ordinal)
             .ToList();

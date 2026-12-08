@@ -56,10 +56,13 @@ public sealed record QualityCheckSection(
 
     public int OverdueCount => Findings.Count(f => f.Status == QualityStatus.Overdue);
 
-    /// <summary>Sum av kreditsaldoer (negativt tall). Er med i <see cref="TotalOre"/>, men ikke i <see cref="OverdueOre"/>.</summary>
-    public long CreditOre => Findings.Where(f => f.Status == QualityStatus.Credit).Sum(f => f.OutstandingOre ?? 0);
+    /// <summary>
+    /// Sum av negative beløp (kreditsaldoer, også de som må sjekkes manuelt). Er med i <see cref="TotalOre"/>,
+    /// men ikke i <see cref="OverdueOre"/>, og forklarer derfor hvorfor forfalt kan være større enn totalen.
+    /// </summary>
+    public long CreditOre => Findings.Where(f => f.OutstandingOre < 0).Sum(f => f.OutstandingOre ?? 0);
 
-    public int CreditCount => Findings.Count(f => f.Status == QualityStatus.Credit);
+    public int CreditCount => Findings.Count(f => f.OutstandingOre < 0);
 
     public QualityStatus Status => Findings.Count == 0
         ? QualityStatus.Ok
