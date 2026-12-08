@@ -93,11 +93,16 @@ public static class McpServiceRegistration
         // Delt med Web via låsfil i datamappen: maks 1 samtidig kall og 260 ms mellomrom på tvers av prosesser.
         services.AddSingleton(sp => FikenRateLimiter.CreateShared(sp.GetRequiredService<ILocalConfigStore>().DataDirectory));
         services.AddTransient<FikenRateLimitHandler>();
+        // Valgfri sperre: bare disse foretakene kan brukes (f.eks. bare testforetaket på en utviklingsmaskin).
+        services.AddSingleton(new FikenCompanyAllowList(configuration["Fiken:AllowedCompanySlugs"]));
+        services.AddTransient<FikenCompanyGuardHandler>();
         services.AddHttpClient<FikenClient>(client =>
         {
             client.BaseAddress = new Uri(FikenClient.DefaultBaseAddress);
             client.Timeout = TimeSpan.FromSeconds(60);
-        }).AddHttpMessageHandler<FikenRateLimitHandler>();
+        })
+        .AddHttpMessageHandler<FikenCompanyGuardHandler>()
+        .AddHttpMessageHandler<FikenRateLimitHandler>();
         services.AddTransient<IFikenClient>(sp => sp.GetRequiredService<FikenClient>());
         services.AddTransient<IFikenPurchasingClient>(sp => sp.GetRequiredService<FikenClient>());
 

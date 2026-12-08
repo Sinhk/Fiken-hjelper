@@ -68,6 +68,9 @@ builder.Services.AddSingleton<IFikenOAuthService>(sp =>
         sp.GetRequiredService<ILocalConfigStore>());
 });
 
+// Valgfri sperre: bare disse foretakene kan brukes (f.eks. bare testforetaket på en utviklingsmaskin).
+builder.Services.AddSingleton(new FikenCompanyAllowList(builder.Configuration["Fiken:AllowedCompanySlugs"]));
+
 // Delt med MCP-serveren via låsfil i datamappen. Må registreres før AddFikenApiClient (TryAdd).
 builder.Services.AddSingleton(sp => FikenRateLimiter.CreateShared(sp.GetRequiredService<ILocalConfigStore>().DataDirectory));
 builder.Services.AddFikenApiClient();
