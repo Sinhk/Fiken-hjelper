@@ -41,7 +41,7 @@
                                 @if (rows.Count > 1)
                                 {
                                     <td>
-                                        <DecimalField @bind-Value="r.Share" Min="0" Max="100" RangeMessage="Andelen må være mellom 0 og 100 %."
+                                        <DecimalField @key="(r, splitVersion)" @bind-Value="r.Share" Min="0" Max="100" RangeMessage="Andelen må være mellom 0 og 100 %."
                                                       Margin="Margin.Dense" Class="fh-num-input"
                                                       Immediate OnKeyDown="HandleKeyDown"
                                                       aria-label="@($"Andel for {r.Line.Name}")" />
@@ -116,6 +116,9 @@
     private readonly InputErrorTracker inputErrors = new();
     private List<SplitRow> rows = [];
 
+    // Økes når verdiene settes utenfra («Fordel likt»), så feltene nullstiller ugyldig tekst og feilmelding.
+    private int splitVersion;
+
     /// <summary>Én post i fordelingen. Resultatet fra dialogen er en liste av disse.</summary>
     public sealed class SplitRow(BudgetLine line, decimal? share)
     {
@@ -159,6 +162,7 @@
 
     private void SplitEvenly()
     {
+        splitVersion++;
         var each = Math.Round(100m / rows.Count, 2);
         foreach (var row in rows)
         {
