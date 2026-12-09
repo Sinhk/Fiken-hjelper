@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace FikenHjelper.E2ETests.Infrastructure;
 
@@ -32,6 +33,7 @@ public sealed class FikenHjelperAppFactory : WebApplicationFactory<Program>
 
     private readonly Lock _startLock = new();
     private readonly ConcurrentQueue<string> _blocked = new();
+    private readonly ConcurrentQueue<string> _serverErrors = new();
     private bool _started;
 
     public FikenHjelperAppFactory()
@@ -74,6 +76,12 @@ public sealed class FikenHjelperAppFactory : WebApplicationFactory<Program>
     /// <summary>Lagrer tilskudd i datamappen med appens egen lagring (grants.json).</summary>
     public Task SeedGrantsAsync(GrantData grants) => new JsonGrantStore(DataDirectory).SaveAsync(grants);
 
+    /// <summary>
+    /// Feil (loggnivå Error eller verre) som appen har logget, f.eks. ubehandlede unntak i komponenter.
+    /// Skal være tom i tester som ikke venter feil.
+    /// </summary>
+    public IReadOnlyList<string> ServerErrors => _serverErrors.ToArray();
+
     /// <summary>Utgående HTTP-kall fra appen (som er blokkert). Skal være tom i alle tester.</summary>
     public IReadOnlyList<string> BlockedRequests => _blocked.ToArray();
 
@@ -104,6 +112,7 @@ public sealed class FikenHjelperAppFactory : WebApplicationFactory<Program>
         }
 
         _blocked.Clear();
+        _serverErrors.Clear();
     }
 
     /// <summary>Starter serveren hvis den ikke allerede kjører.</summary>
@@ -139,6 +148,8 @@ public sealed class FikenHjelperAppFactory : WebApplicationFactory<Program>
         builder.UseSetting("Fiken:ClientId", "");
         builder.UseSetting("Fiken:ClientSecret", "");
         builder.UseSetting("MinSpeiding:BaseUrl", "http://127.0.0.1:9/blokkert");
+
+        builder.ConfigureLogging(logging => logging.AddProvider(new ErrorCollectingLoggerProvider(_serverErrors)));
 
         builder.ConfigureTestServices(services =>
         {
@@ -210,6 +221,30 @@ public sealed class FikenHjelperAppFactory : WebApplicationFactory<Program>
         {
             blocked.Enqueue($"{request.Method} {request.RequestUri}");
             throw new HttpRequestException($"Utgående HTTP er blokkert i E2E-tester: {request.Method} {request.RequestUri}");
+        }
+    }
+
+    private sealed class ErrorCollectingLoggerProvider(ConcurrentQueue<string> errors) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => new CollectingLogger(categoryName, errors);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class CollectingLogger(string category, ConcurrentQueue<string> errors) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (IsEnabled(logLevel))
+                {
+                    errors.Enqueue($"{category}: {formatter(state, exception)} {exception}".Trim());
+                }
+            }
         }
     }
 }
