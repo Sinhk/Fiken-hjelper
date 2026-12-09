@@ -636,7 +636,9 @@ public sealed class McpSafetyTests
 /// <summary>Starter den bygde MCP-serveren over stdio, slik Claude Desktop gjør, med en tom datamappe.</summary>
 public sealed class McpStdioEndToEndTests : IDisposable
 {
-    private static readonly string[] WriteTools = ["create_purchase_draft", "attach_document_to_purchase_draft"];
+    // MCP/LLM-klienter håndhever ofte maks 64 tegn på fullt prefikset verktøynavn (f.eks. «mcp_fiken-hjelper_fiken-hjelper_<verktøy>» bruker 32 tegn i prefikset).
+    private const int MaxToolNameLength = 32;
+    private static readonly string[] WriteTools = ["create_purchase_draft", "attach_to_purchase_draft"];
     private readonly string _dataDir = Path.Combine(Path.GetTempPath(), "fh-mcp-e2e-" + Guid.NewGuid().ToString("N"));
 
     private async Task<McpClient> StartAsync()
@@ -705,7 +707,7 @@ public sealed class McpStdioEndToEndTests : IDisposable
                  {
                      "get_fiken_context", "list_inbox_documents", "list_ehf_documents", "get_inbox_document",
                      "suggest_accounting_and_projects", "preview_purchase_draft", "create_purchase_draft",
-                     "attach_document_to_purchase_draft",
+                     "attach_to_purchase_draft",
                      "get_budget_status", "explain_project_variance", "find_accounting_anomalies",
                      "inspect_transaction", "inspect_contact_ledger", "get_grant_status"
                  })
@@ -715,6 +717,8 @@ public sealed class McpStdioEndToEndTests : IDisposable
 
         foreach (var tool in tools)
         {
+            Assert.True(tool.Name.Length <= MaxToolNameLength,
+                $"Verktøynavnet «{tool.Name}» er {tool.Name.Length} tegn (maks {MaxToolNameLength} så klientprefiks ikke sprenger 64-tegnsgrensen).");
             Assert.Equal(JsonValueKind.Object, tool.JsonSchema.ValueKind);
             Assert.Equal("object", tool.JsonSchema.GetProperty("type").GetString());
 
@@ -731,11 +735,11 @@ public sealed class McpStdioEndToEndTests : IDisposable
             }
         }
 
-        var attachTool = Assert.Single(tools, t => t.Name == "attach_document_to_purchase_draft");
+        var attachTool = Assert.Single(tools, t => t.Name == "attach_to_purchase_draft");
         var attachProps = attachTool.JsonSchema.GetProperty("properties");
         foreach (var prop in new[] { "draftId", "inboxDocumentId", "inboxDocumentIds", "ehfDocumentId" })
         {
-            Assert.True(attachProps.TryGetProperty(prop, out _), $"attach_document_to_purchase_draft mangler parameter {prop}");
+            Assert.True(attachProps.TryGetProperty(prop, out _), $"attach_to_purchase_draft mangler parameter {prop}");
         }
 
         var prompts = await client.ListPromptsAsync(cancellationToken: TestContext.Current.CancellationToken);

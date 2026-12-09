@@ -28,6 +28,7 @@ Gjelder alle agenter (Claude Code, Antigravity m.fl.). `CLAUDE.md` importerer de
 - Trenger du å teste en spesifikk branch helt isolert fra andre worktrees, kan du legge en lokal (Git-ignorert) overstyring i `<worktree>\.agents\plugins\fiken-hjelper\mcp_config.json` som peker rett på worktreens bygde binær (`src\FikenHjelper.Mcp\bin\Debug\net11.0\FikenHjelper.Mcp.exe`) med `Mcp__CompanySlug` satt til testforetaket.
 - For rask isolert testing uten å laste inn klienten på nytt, bruk MCP Inspector mot Debug-bygget med `Mcp__CompanySlug` satt til testforetaket.
 - Hvis `FikenHjelper.Mcp.exe` allerede kjører når du skal oppdatere `mcp\` eller `mcp-dev\`, ikke drep en prosess du ikke selv startet – flytt heller eksisterende filer til en midlertidig backup-mappe på samme volum før kopiering, og gi beskjed om at MCP-serveren må lastes inn på nytt.
+- Bruk en kort servernøkkel i `mcp_config.json` (f.eks. `"mcp"` i stedet for å gjenta `"fiken-hjelper"`), siden Antigravity prefikser plugin-verktøy som `mcp_<plugin>_<server>_<tool>` og klienter håndhever en grense på 64 tegn for fulle verktøynavn.
 
 ## Valg av løsninger
 - Bruk modne, aktivt vedlikeholdte open source-pakker med åpen lisens framfor å skrive egne parsere eller infrastruktur. Eksempler: CsvHelper for CSV, ClosedXML for Excel, MudBlazor for UI-komponenter. Skriv bare den tynne limkoden rundt.

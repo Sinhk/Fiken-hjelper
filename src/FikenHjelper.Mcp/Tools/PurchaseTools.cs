@@ -382,7 +382,7 @@ public sealed class PurchaseTools(
         };
     });
 
-    [McpServerTool(Name = "attach_document_to_purchase_draft", Title = "Legg ved bilag på kjøpsutkast", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true)]
+    [McpServerTool(Name = "attach_to_purchase_draft", Title = "Legg ved bilag på kjøpsutkast", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true)]
     [Description("Legger ett eller flere innboks- eller EHF-dokumenter ved et eksisterende kjøpsutkast (f.eks. hvis vedlegg feilet i create_purchase_draft, eller for å legge ved flere kvitteringer). Dokumentene markeres som brukt i Fiken. Spør brukeren først.")]
     public Task<object> AttachDocumentToPurchaseDraft(
         [Description("Kjøpsutkastets draftId.")] long draftId,
@@ -526,11 +526,11 @@ public sealed class PurchaseTools(
         if (attached.Count == 0)
         {
             return $"{prefix}{(totalRequested == 1 ? "vedlegget feilet" : "alle vedleggene feilet")}. " +
-                   "Ikke opprett utkastet på nytt. Prøv attach_document_to_purchase_draft, eller legg ved i Fiken.";
+                   "Ikke opprett utkastet på nytt. Prøv attach_to_purchase_draft, eller legg ved i Fiken.";
         }
 
         return $"{prefix}{attached.Count} av {totalRequested} vedlegg ble lagt ved ({string.Join(", ", attached)}), " +
-               $"mens {failed.Count} feilet. Ikke opprett utkastet på nytt. Prøv attach_document_to_purchase_draft for resten, eller legg ved i Fiken.";
+               $"mens {failed.Count} feilet. Ikke opprett utkastet på nytt. Prøv attach_to_purchase_draft for resten, eller legg ved i Fiken.";
     }
 
     /// <summary>Stopper hvis noen av dokumentene allerede er brukt som bilag. Returnerer lesbare etiketter.</summary>
