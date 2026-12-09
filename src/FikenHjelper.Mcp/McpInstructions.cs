@@ -24,7 +24,7 @@ public static class McpInstructions
            med budsjettposter. Fordel gjerne på flere linjer/kontoer; merk at Fiken API bare lagrer ett felles prosjekt per kjøpsutkast
            (gjelder fakturaen flere prosjekter, opprettes utkastet uten prosjekt og prosjekt fordeles per linje i Fiken).
         3. Foreslå konto og prosjekt per linje, forklar kort hvorfor, og la brukeren justere.
-        4. preview_purchase_draft → brukeren bekrefter → create_purchase_draft. Flere innboksdokumenter kan legges ved samtidig via inboxDocumentIds i preview_purchase_draft eller attach_document_to_purchase_draft.
+        4. preview_purchase_draft → brukeren bekrefter → create_purchase_draft. Flere innboksdokumenter kan legges ved samtidig via inboxDocumentIds i preview_purchase_draft eller attach_to_purchase_draft.
 
         Budsjett og kontroll: get_budget_status, explain_project_variance og find_accounting_anomalies gir tall til styremøter.
         Tilskudd: get_grant_status (bare lesing) viser søknader og tilskudd fra Fiken-hjelper med frister, innvilget, mottatt, brukt, gjenstår,
