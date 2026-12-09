@@ -220,7 +220,7 @@ FikenHjelper.slnx
   - Fakturautkast (steg 3): 0 kr utelates, duplikater (utkast i Fiken, med og uten prosjekt, og etter ny innlasting) og demo-sperre.
   - Regresjonstester (steg 4) for to feil fra Fase 7 (PR #40): andelsfeltet på `/tilskudd/{id}` (`DecimalField` med `Adornment`) og avhukingen i prosjektvelgerne for tilskudd og budsjett (`@key`). Testene er kontrollert ved å rulle tilbake rettelsene midlertidig, og feiler da.
 - **Kjente punkter:**
-  - To tester er skippet med forklaring: advarselen ved lenkeklikk med ulagrede endringer (`NavigationLock` virker ikke når `Routes` er statisk) og ugyldig andel i fordelingsdialogen (`DecimalField` beholder forrige verdi, «Bruk» og Enter er fortsatt aktive). Begge rettes i PR #51.
+  - To tester er hoppet over med forklaring: advarselen ved lenkeklikk med ulagrede endringer (`NavigationLock` virker ikke når `Routes` er statisk) og ugyldig andel i fordelingsdialogen (`DecimalField` beholder forrige verdi, «Bruk» og Enter er fortsatt aktive). Begge rettes i PR #51.
   - `projectId` på utkastssammendraget (`FikenInvoiceDraftSummary`) er ikke bekreftet mot ekte svar fra `GET /invoices/drafts`. Gjelder duplikatsjekken når et prosjekt er valgt. Må sjekkes mot Fiken på Windows-maskinen.
   - Det er ikke bekreftet at Fiken godtar 0 kr-linjer i et fakturautkast (grupper med både betalende og 0 kr-deltakere sender 0 kr-linjen med).
 - **Gjenstår, steg 5:** måle og forbedre kjøretiden (oppstart av app og Chromium kontra tid per test, delt kontekst, parallellkjøring), og se på tilskuddssidene og kvalitetssjekken i flere tester.

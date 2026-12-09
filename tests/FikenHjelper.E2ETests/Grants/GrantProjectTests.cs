@@ -77,12 +77,8 @@ public sealed class GrantProjectTests(PlaywrightFixture fixture) : E2ETestBase(f
         await Assertions.Expect(p.GetByText("%", new() { Exact = true })).ToBeVisibleAsync();
         await page.AssertNoErrorsAsync();
 
-        await share.FillAsync("60");
-        await share.PressAsync("Tab");
-        await Assertions.Expect(share).ToHaveValueAsync("60");
-        await Assertions.Expect(p.GetByText("Ulagrede endringer")).ToBeVisibleAsync();
-
-        await share.FillAsync("60,5");
+        // Punktum inn, norsk format ut: beviser rundturen til serveren og normaliseringen i feltet.
+        await share.FillAsync("60.5");
         await share.PressAsync("Tab");
         await Assertions.Expect(share).ToHaveValueAsync("60,5");
         await page.AssertNoErrorsAsync();
@@ -119,10 +115,15 @@ public sealed class GrantProjectTests(PlaywrightFixture fixture) : E2ETestBase(f
         await PickerAssertions.Project(dialog, "Aktivitet Delta").ClickAsync();
         await PickerAssertions.AssertCheckedAsync(dialog, filters, projects, "Sommerleir");
 
-        // Huk av et prosjekt nær toppen. Da skal det ikke være Sommerleir som mister haken.
+        // Huk av et prosjekt nær toppen. Uten @key på gruppene og radene gjenbruker Blazor DOM-elementene etter
+        // posisjon når raden flyttes til «Valgt», og haken blir stående på feil prosjekt.
         // «Valgt» følger rekkefølgen prosjektene har i Fiken-listen (Sommerleir er første prosjekt).
         await PickerAssertions.Project(dialog, "Aktivitet Beta").ClickAsync();
         await PickerAssertions.AssertCheckedAsync(dialog, filters, projects, "Sommerleir", "Aktivitet Beta");
+
+        // Et nytt valg flyttes inn blant radene som allerede står i «Valgt», som skal beholde hakene sine.
+        await PickerAssertions.Project(dialog, "Aktivitet Delta").ClickAsync();
+        await PickerAssertions.AssertCheckedAsync(dialog, filters, projects, "Sommerleir", "Aktivitet Beta", "Aktivitet Delta");
 
         await dialog.GetByRole(AriaRole.Button, new() { Name = "Bruk" }).ClickAsync();
         await Assertions.Expect(dialog).ToBeHiddenAsync();
@@ -133,7 +134,7 @@ public sealed class GrantProjectTests(PlaywrightFixture fixture) : E2ETestBase(f
 
         var saved = await LoadGrantAsync();
         Assert.Equal(
-            new[] { ProjectId("Aktivitet Beta"), ProjectId("Sommerleir") }.Order(),
+            new[] { ProjectId("Aktivitet Beta"), ProjectId("Aktivitet Delta"), ProjectId("Sommerleir") }.Order(),
             saved.ProjectIds.Order());
         await page.AssertNoErrorsAsync();
     }

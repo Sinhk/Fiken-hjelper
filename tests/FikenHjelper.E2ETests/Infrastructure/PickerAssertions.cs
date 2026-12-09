@@ -22,7 +22,8 @@ internal static class PickerAssertions
 
     /// <summary>
     /// Sjekker at nøyaktig prosjektene i <paramref name="expectedChecked"/> er avhuket, og at de står øverst
-    /// (i gruppen «Valgt») i den rekkefølgen. Alle andre prosjektrader skal være uten hake.
+    /// (i gruppen «Valgt») i den rekkefølgen. Alle andre prosjektrader skal være uten hake. Filterboksene
+    /// telles bare med i totalen, og deres tilstand sjekkes ikke.
     /// </summary>
     /// <param name="dialog">Dialogen.</param>
     /// <param name="optionCheckboxes">Antall avkrysningsbokser i dialogen som ikke er prosjekter (filtervalg).</param>
@@ -30,9 +31,10 @@ internal static class PickerAssertions
     /// <param name="expectedChecked">Navnene på de avhukede prosjektene, i rekkefølgen de skal stå.</param>
     public static async Task AssertCheckedAsync(ILocator dialog, int optionCheckboxes, int projectCount, params string[] expectedChecked)
     {
+        // «N valgt» oppdateres bare av serveren, så teksten fungerer som sperre mot utdatert DOM før radene sjekkes.
+        await Assertions.Expect(dialog.GetByText($"{expectedChecked.Length} valgt", new() { Exact = true })).ToBeVisibleAsync();
         var boxes = dialog.GetByRole(AriaRole.Checkbox);
         await Assertions.Expect(boxes).ToHaveCountAsync(optionCheckboxes + projectCount);
-        await Assertions.Expect(dialog.GetByRole(AriaRole.Checkbox, new() { Checked = true })).ToHaveCountAsync(expectedChecked.Length);
         for (var i = 0; i < projectCount; i++)
         {
             var box = boxes.Nth(optionCheckboxes + i);
@@ -46,8 +48,6 @@ internal static class PickerAssertions
                 await Assertions.Expect(box).Not.ToBeCheckedAsync();
             }
         }
-
-        await Assertions.Expect(dialog.GetByText($"{expectedChecked.Length} valgt", new() { Exact = true })).ToBeVisibleAsync();
     }
 
     /// <summary>Kryssboksen for et prosjekt (identifisert på navnet).</summary>

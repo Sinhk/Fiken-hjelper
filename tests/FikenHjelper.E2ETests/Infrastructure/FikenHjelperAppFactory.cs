@@ -236,15 +236,24 @@ public sealed class FikenHjelperAppFactory : WebApplicationFactory<Program>
         {
             public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
-            public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+            public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
 
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             {
-                if (IsEnabled(logLevel))
+                if (IsEnabled(logLevel) && IsError(logLevel))
                 {
                     errors.Enqueue($"{category}: {formatter(state, exception)} {exception}".Trim());
                 }
             }
+
+            /// <summary>
+            /// Error og verre, pluss unntak som feilgrensen (<c>ErrorBoundary</c>/<c>PageErrorBoundary</c>) fanger:
+            /// de logges bare som Warning (hendelse 100, «Unhandled exception rendering component»).
+            /// Andre advarsler (DataProtection, render mode for seksjoner m.fl.) er støy og telles ikke.
+            /// </summary>
+            private bool IsError(LogLevel logLevel) =>
+                logLevel >= LogLevel.Error
+                || category == "Microsoft.AspNetCore.Components.Web.ErrorBoundary";
         }
     }
 }
