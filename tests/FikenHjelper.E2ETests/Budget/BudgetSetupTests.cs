@@ -136,9 +136,7 @@ public sealed class BudgetSetupTests(PlaywrightFixture fixture) : E2ETestBase(fi
         Assert.Equal([FakeFikenClient.ProjectIds.Lederkurs], kurs.ProjectIds);
     }
 
-    [Fact(Skip = "Mistenkt feil i appen: NavigationLock på /budsjett/oppsett advarer ikke når man klikker en lenke i appen "
-        + "(f.eks. «Til rapporten»). Routes.razor er statisk, så lenkeklikk behandles som forbedret navigasjon i nettleseren og "
-        + "når aldri OnBeforeInternalNavigation. Ulagrede endringer forkastes uten advarsel. Samme mønster i GrantEdit.razor.")]
+    [Fact]
     public async Task Ulagrede_endringer_gir_advarsel_nar_man_klikker_en_lenke_i_appen()
     {
         await using var page = await OpenSetupAsync();
@@ -161,6 +159,21 @@ public sealed class BudgetSetupTests(PlaywrightFixture fixture) : E2ETestBase(fi
         await p.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Button, new() { Name = "Ja" }).ClickAsync();
         await Assertions.Expect(p).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/budsjett$"));
         Assert.Equal(3, (await BudgetTestData.LoadAsync(Fixture)).FindYear(Year)!.Lines.Count);
+    }
+
+    [Fact]
+    public async Task Angre_meldingen_forsvinner_nar_man_forlater_siden()
+    {
+        await using var page = await OpenSetupAsync();
+        var p = page.Page;
+        await p.GetByRole(AriaRole.Button, new() { Name = $"Slett {BudgetTestData.Kurs}" }).ClickAsync();
+        await Assertions.Expect(p.GetByRole(AriaRole.Button, new() { Name = "Angre" })).ToBeVisibleAsync();
+
+        await p.GetByRole(AriaRole.Link, new() { Name = "Til rapporten" }).ClickAsync();
+        await p.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Button, new() { Name = "Ja" }).ClickAsync();
+        await Assertions.Expect(p).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/budsjett$"));
+
+        await Assertions.Expect(p.GetByRole(AriaRole.Button, new() { Name = "Angre" })).ToHaveCountAsync(0);
     }
 
     [Fact]

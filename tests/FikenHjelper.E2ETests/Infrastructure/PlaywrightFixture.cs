@@ -188,7 +188,7 @@ public sealed class E2EPage : IAsyncDisposable
     /// <summary>
     /// Navigerer til en sti (f.eks. <c>/budsjett</c>). Er siden interaktiv (InteractiveServer), venter den til
     /// Blazor-kretsen er oppe og første render fra serveren er brukt. Sidene prerendres først, så uten ventingen
-    /// kan et klikk gå tapt. Statiske sider (som forsiden) har ingen krets, og da er DOMContentLoaded nok.
+    /// kan et klikk gå tapt. Statiske sider (som /Error) har ingen krets, og da er DOMContentLoaded nok.
     /// </summary>
     public async Task GotoAsync(string path)
     {
