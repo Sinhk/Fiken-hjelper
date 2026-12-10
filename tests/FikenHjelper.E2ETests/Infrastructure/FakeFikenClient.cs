@@ -91,7 +91,9 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
     public void ClearCalls() => _calls.Clear();
 
     private static bool IsWriteCall(string name) =>
-        name.StartsWith("Create", StringComparison.Ordinal) || name.StartsWith("Attach", StringComparison.Ordinal);
+        name.StartsWith("Create", StringComparison.Ordinal)
+        || name.StartsWith("Attach", StringComparison.Ordinal)
+        || name.StartsWith("Upload", StringComparison.Ordinal);
 
     /// <summary>Samme kontroll som <c>FikenClient.ValidateSlug</c>.</summary>
     private static void ValidateSlug(string companySlug)
@@ -340,6 +342,14 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
     {
         ValidateSlug(companySlug);
         Record(nameof(AttachDocumentToPurchaseDraftAsync));
+        // Som FikenClient: ingen id, bare eventuell Location fra svaret.
+        return Task.FromResult(new CreatedResourceResult(null, null));
+    }
+
+    public Task<CreatedResourceResult> UploadAttachmentToPurchaseDraftAsync(string companySlug, long draftId, FikenUploadFile file, CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        Record(nameof(UploadAttachmentToPurchaseDraftAsync));
         // Som FikenClient: ingen id, bare eventuell Location fra svaret.
         return Task.FromResult(new CreatedResourceResult(null, null));
     }
