@@ -74,6 +74,13 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Mellomlagre NuGet-pakker
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
       - name: Restore
         run: dotnet restore tests/FikenHjelper.E2ETests
 

@@ -3,8 +3,9 @@ using Microsoft.Playwright;
 namespace FikenHjelper.E2ETests.Infrastructure;
 
 /// <summary>
-/// Delt mellom alle E2E-testklasser (samlingen <see cref="E2ECollection"/>): starter appen med falsk Fiken,
-/// Playwright og headless Chromium én gang. Hver test får egen nettleserkontekst og side via
+/// Én per testklasse (<c>IClassFixture</c> via <see cref="E2ETestBase"/>): starter appen med falsk Fiken,
+/// Playwright og headless Chromium én gang for klassen. Testklassene kjører parallelt, hver med egen app og datamappe;
+/// testene i én klasse kjører etter hverandre. Hver test får egen nettleserkontekst og side via
 /// <see cref="NewPageAsync"/>, og <see cref="E2ETestBase"/> nullstiller dataene før hver test.
 /// </summary>
 public sealed class PlaywrightFixture : IAsyncLifetime
@@ -89,18 +90,12 @@ public sealed class PlaywrightFixture : IAsyncLifetime
     }
 }
 
-[CollectionDefinition(Name)]
-public sealed class E2ECollection : ICollectionFixture<PlaywrightFixture>
-{
-    public const string Name = "E2E";
-}
-
 /// <summary>
-/// Basisklasse for E2E-testklasser (merk klassen med <c>[Collection(E2ECollection.Name)]</c>). Nullstiller
+/// Basisklasse for E2E-testklasser (fikstur per klasse). Nullstiller
 /// falsk Fiken, cache og datamappe før hver test, så testene er uavhengige av rekkefølgen.
 /// Seed data i testen selv, før siden åpnes.
 /// </summary>
-public abstract class E2ETestBase : IAsyncLifetime
+public abstract class E2ETestBase : IAsyncLifetime, IClassFixture<PlaywrightFixture>
 {
     protected E2ETestBase(PlaywrightFixture fixture)
     {

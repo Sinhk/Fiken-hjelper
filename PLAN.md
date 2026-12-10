@@ -210,12 +210,12 @@ FikenHjelper.slnx
 
 ---
 
-## Testinfrastruktur – ende-til-ende-tester med falsk Fiken *(Implementert, steg 1–4. Steg 5 gjenstår)*
+## Testinfrastruktur – ende-til-ende-tester med falsk Fiken *(Implementert, steg 1–5)*
 **Mål:** Teste hele flyter i nettleseren (budsjett, prosjektfordeling, fakturautkast) uten innlogging i Fiken og uten testforetak, slik at de kan kjøres på alle maskiner og i CI.
 
 - Erfaring fra QA-runden (PR #23): en enkel falsk `IFikenClient` som registreres etter `AddFikenApiClient()` (siste registrering vinner), pluss `Fiken:CompanySlug`/`Fiken:ApiToken` og en egen `FikenHjelper:DataDirectory`, var nok til å teste fordelingsdialogen manuelt. Startkoden i appen trengte ingen endring.
 - **Implementert** (`tests/FikenHjelper.E2ETests`, egen CI-jobb `e2e`):
-  - Infrastruktur (steg 1): `FakeFikenClient` (syntetiske data, skrivekall lagres i minnet og logges), `FakeMinSpeidingClient`, `FikenHjelperAppFactory` (ekte Kestrel på tilfeldig port, midlertidig datamappe, utgående HTTP blokkert, serverfeil samlet), Playwright-fixture som deles av alle testklasser og venter på Blazor-kretsen, `Reset()` mellom tester.
+  - Infrastruktur (steg 1): `FakeFikenClient` (syntetiske data, skrivekall lagres i minnet og logges), `FakeMinSpeidingClient`, `FikenHjelperAppFactory` (ekte Kestrel på tilfeldig port, midlertidig datamappe, utgående HTTP blokkert, serverfeil samlet), Playwright-fixture (én per testklasse, se steg 5) som venter på Blazor-kretsen, `Reset()` mellom tester.
   - Budsjett (steg 2): fordelingsdialogen (punktum og komma, Enter, ugyldig verdi), budsjettoppsett med lagring, angre og advarsel ved ulagrede endringer.
   - Fakturautkast (steg 3): 0 kr utelates, duplikater (utkast i Fiken, med og uten prosjekt, og etter ny innlasting) og demo-sperre.
   - Regresjonstester (steg 4) for to feil fra Fase 7 (PR #40): andelsfeltet på `/tilskudd/{id}` (`DecimalField` med `Adornment`) og avhukingen i prosjektvelgerne for tilskudd og budsjett (`@key`). Testene er kontrollert ved å rulle tilbake rettelsene midlertidig, og feiler da.
@@ -223,7 +223,11 @@ FikenHjelper.slnx
   - Rettelsene i PR #51 (global interaktiv ruting så `NavigationLock` virker for lenker i appen, og sperre for ugyldig andel i fordelingsdialogen) ligger nederst i stacken. Testene for dem er slått på, og `GrantEditTests` og røyktester for 404- og feilsiden er lagt til.
   - `projectId` på utkastssammendraget (`FikenInvoiceDraftSummary`) er ikke bekreftet mot ekte svar fra `GET /invoices/drafts`. Gjelder duplikatsjekken når et prosjekt er valgt. Må sjekkes mot Fiken på Windows-maskinen.
   - Det er ikke bekreftet at Fiken godtar 0 kr-linjer i et fakturautkast (grupper med både betalende og 0 kr-deltakere sender 0 kr-linjen med).
-- **Gjenstår, steg 5:** måle og forbedre kjøretiden (oppstart av app og Chromium kontra tid per test, delt kontekst, parallellkjøring), og se på tilskuddssidene og kvalitetssjekken i flere tester.
+- **Kjøretid (steg 5), målt lokalt med 35 tester:**
+  - Før: 19 s totalt (3 kjøringer), én app og én nettleser delt av alle klasser, testene etter hverandre. Oppstart av app og Chromium er under 2 s; resten er testene, 0,5 s i snitt og 1,1 s for den tregeste (sum av testtidene 19,2 s). Det er nesten bare sidelasting og Blazor-krets per test, og det finnes ingen faste ventetider (bare en 50 ms-polling i ventingen på kretsen). I CI tok steget «Kjør ende-til-ende-tester» 25 s av jobbens ca. 1 min 30 s. Resten er restore (15 s), bygg (14 s), `setup-dotnet` (8 s) og første Playwright-installasjon med `--with-deps` (30 s, bare uten cache).
+  - Endret: hver testklasse har nå egen fikstur (`IClassFixture` i `E2ETestBase`) med egen app, datamappe og nettleser, og klassene kjører parallelt (`xunit.runner.json`, `maxParallelThreads` 3). Testene i én klasse kjører fortsatt etter hverandre, og all tilstand (falsk Fiken, `FikenDataCache`, datamappe) hører til appen i klassen, så ingenting deles. I CI mellomlagres også NuGet-pakkene.
+  - Etter: 10 s lokalt (alle 35 testene grønne i alle 36 kjøringer, også begrenset til 4 og 3 CPU-kjerner, der det tok 12 og 13 s). Anslag for CI (4 kjerner): test-steget ca. 12 s i stedet for 25 s, og restore ca. 5 s i stedet for 15 s med NuGet-cache, til sammen ca. 20 s kortere jobb.
+  - Forkastet: ubegrenset parallellitet (7 s lokalt, men én feil på 22 kjøringer med 3–4 kjerner av 7 samtidige Chromium-instanser; 3 tråder ga ingen feil), en app per test (oppstart per test spiser gevinsten) og flere nettleserkontekster mot samme app (krever at tilstanden i falsk Fiken og datamappen ikke deles).
 - Erstatter ikke manuell verifisering mot testforetaket i Fiken på Windows-maskinen. Den falske klienten kjenner ikke Fikens egne valideringer og feilsvar.
 
 ---
