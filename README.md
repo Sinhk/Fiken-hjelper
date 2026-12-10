@@ -45,7 +45,7 @@ dotnet run --project src/FikenHjelper.Web
 
 ### 4. MCP-server for AI-chat (Claude Desktop, VS Code, Antigravity)
 
-`FikenHjelper.Mcp` gir AI-klienter verktøy for innkommende fakturaer (innboks/EHF → forslag til konto og prosjekt → **kjøpsutkast**), budsjettstatus, avviksforklaring, kontroll av regnskapet og status for søknader og tilskudd (`get_grant_status`, bare lesing). Serveren bruker samme innlogging og datamappe som web-appen, så logg inn via web-appen først.
+`FikenHjelper.Mcp` gir AI-klienter verktøy for innkommende fakturaer (innboks/EHF eller lokale filer → forslag til konto og prosjekt → **kjøpsutkast**), budsjettstatus, avviksforklaring, kontroll av regnskapet og status for søknader og tilskudd (`get_grant_status`, bare lesing). Serveren bruker samme innlogging og datamappe som web-appen, så logg inn via web-appen først.
 
 **Sikkerhet:**
 - Bare kjøpsutkast kan opprettes. Ingenting bokføres eller betales.
@@ -84,6 +84,7 @@ Valgfrie miljøvariabler (`env`):
 | `Mcp__CompanySlug` | Bruk et annet foretak enn web-appen, f.eks. testforetaket. Lagres ikke. |
 | `Mcp__AllowDraftsForCompany` | Kommaseparerte slugs der kjøpsutkast er tillatt selv om det ikke er testforetak (f.eks. kretsens ekte foretak, når du er klar). |
 | `Mcp__AllowDraftsWithoutElicitation` | `true` tillater kjøpsutkast i ekte foretak selv om klienten ikke kan vise serverens bekreftelsesdialog (elicitation). Da er klientens godkjenning av verktøykallet eneste bekreftelse, så ikke velg «Always allow» for `create_purchase_draft`. |
+| `Mcp__AllowedUploadDirectories` | Valgfri liste med mapper (skilt med `;` på Windows / `:` på macOS og Linux) som lokale vedlegg (PDF/PNG/JPG/GIF, maks 10 MB) kan lastes opp fra. Når den ikke er satt, tillates vanlige brukermapper mens datamappen, systemmapper og kjente hemmelighetsmapper blokkeres. |
 | `FikenHjelper__DataDirectory` | Annen datamappe enn `%LocalAppData%\FikenHjelper`. |
 
 Web-appen og MCP-serveren kan kjøre samtidig. Fornyelse av Fiken-innloggingen og grensen på 1 kall om gangen koordineres med låsfiler i datamappen. Du kan teste serveren med MCP Inspector: `npx @modelcontextprotocol/inspector <sti til FikenHjelper.Mcp.exe>`.

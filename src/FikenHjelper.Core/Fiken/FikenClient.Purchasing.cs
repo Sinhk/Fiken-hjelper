@@ -187,7 +187,7 @@ public sealed partial class FikenClient : IFikenPurchasingClient
         return await PostForLocationAsync($"{CompanyPath(companySlug)}/purchases/drafts", request, auth, ct);
     }
 
-    public async Task<CreatedResourceResult> AttachDocumentToPurchaseDraftAsync(
+    public Task<CreatedResourceResult> AttachDocumentToPurchaseDraftAsync(
         string companySlug,
         long draftId,
         PurchaseDocumentSource source,
@@ -208,12 +208,69 @@ public sealed partial class FikenClient : IFikenPurchasingClient
         var boundary = $"fiken{Guid.NewGuid():N}";
         var bodyBytes = Encoding.ASCII.GetBytes($"--{boundary}--\r\n");
 
+        return PostMultipartAttachmentAsync(path, boundary, bodyBytes, ct);
+    }
+
+    public Task<CreatedResourceResult> UploadAttachmentToPurchaseDraftAsync(
+        string companySlug,
+        long draftId,
+        FikenUploadFile file,
+        CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        if (draftId <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(draftId), "draftId må være et positivt tall.");
+        }
+
+        ArgumentNullException.ThrowIfNull(file);
+        if (string.IsNullOrWhiteSpace(file.FileName))
+        {
+            throw new ArgumentException("Filnavn mangler.", nameof(file));
+        }
+
+        if (string.IsNullOrWhiteSpace(file.ContentType))
+        {
+            throw new ArgumentException("Content-Type mangler.", nameof(file));
+        }
+
+        if (file.Content is null || file.Content.Length == 0)
+        {
+            throw new ArgumentException("Filinnholdet er tomt.", nameof(file));
+        }
+
+        var safeFileName = Path.GetFileName(file.FileName.Trim());
+        if (string.IsNullOrWhiteSpace(safeFileName) || ContainsControlChars(safeFileName))
+        {
+            throw new ArgumentException("Ugyldig filnavn.", nameof(file));
+        }
+
+        var contentType = file.ContentType.Trim();
+        if (ContainsControlChars(contentType))
+        {
+            throw new ArgumentException("Ugyldig Content-Type.", nameof(file));
+        }
+
+        var headerSafeFileName = safeFileName.Replace('"', '_').Replace('\\', '_');
+        var boundary = $"fiken{Guid.NewGuid():N}";
+        var bodyBytes = BuildMultipartFileBody(boundary, safeFileName, headerSafeFileName, contentType, file.Content);
+        var path = $"{CompanyPath(companySlug)}/purchases/drafts/{draftId}/attachments";
+
+        return PostMultipartAttachmentAsync(path, boundary, bodyBytes, ct);
+    }
+
+    private async Task<CreatedResourceResult> PostMultipartAttachmentAsync(
+        string path,
+        string boundary,
+        byte[] bodyBytes,
+        CancellationToken ct)
+    {
         var auth = await ResolveAuthAsync(null, ct);
         var (response, _) = await SendWithOAuthRetryAsync(
             token =>
             {
-                // Fiken krever multipart/form-data selv når vedlegget refereres via query-parameter (ellers 415),
-                // men avviser .NETs MultipartFormDataContent med 400 ("bad multipart") fordi den setter anførselstegn rundt boundary.
+                // Fiken krever multipart/form-data uten anførselstegn rundt boundary (ellers 400 "bad multipart" / 415),
+                // så .NETs MultipartFormDataContent kan ikke brukes direkte.
                 var content = new ByteArrayContent(bodyBytes);
                 var contentType = new MediaTypeHeaderValue("multipart/form-data");
                 contentType.Parameters.Add(new NameValueHeaderValue("boundary", boundary));
@@ -240,6 +297,36 @@ public sealed partial class FikenClient : IFikenPurchasingClient
             return new CreatedResourceResult(null, response.Headers.Location);
         }
     }
+
+    private static byte[] BuildMultipartFileBody(
+        string boundary,
+        string safeFileName,
+        string headerSafeFileName,
+        string contentType,
+        byte[] fileBytes)
+    {
+        using var stream = new MemoryStream();
+        var part1Header =
+            $"--{boundary}\r\n" +
+            "Content-Disposition: form-data; name=\"filename\"\r\n" +
+            "Content-Type: text/plain; charset=utf-8\r\n" +
+            "\r\n";
+        stream.Write(Encoding.UTF8.GetBytes(part1Header));
+        stream.Write(Encoding.UTF8.GetBytes(safeFileName));
+
+        var part2Header =
+            $"\r\n--{boundary}\r\n" +
+            $"Content-Disposition: form-data; name=\"file\"; filename=\"{headerSafeFileName}\"\r\n" +
+            $"Content-Type: {contentType}\r\n" +
+            "\r\n";
+        stream.Write(Encoding.UTF8.GetBytes(part2Header));
+        stream.Write(fileBytes);
+        stream.Write(Encoding.ASCII.GetBytes($"\r\n--{boundary}--\r\n"));
+        return stream.ToArray();
+    }
+
+    private static bool ContainsControlChars(string value) =>
+        value.IndexOfAny(['\r', '\n', '\0']) >= 0;
 
     public async Task<IReadOnlyList<FikenAccount>> GetAccountsAsync(string companySlug, string range, CancellationToken ct = default)
     {

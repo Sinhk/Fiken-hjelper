@@ -30,6 +30,9 @@ public sealed class ContextTools(
             purchaseDraftsAllowed = decision.Allowed,
             writePolicy = decision.Reason,
             purchaseVatType = mcpSettings.PurchaseVatType,
+            localFileUploadDirectories = mcpSettings.ParsedAllowedUploadDirectories.Count > 0
+                ? mcpSettings.ParsedAllowedUploadDirectories
+                : null,
             notes = new[]
             {
                 "Verktøyene oppretter aldri bokførte eller betalte kjøp, bare kjøpsutkast som må kontrolleres og bokføres i Fiken.",

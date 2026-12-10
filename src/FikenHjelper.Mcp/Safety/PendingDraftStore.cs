@@ -8,6 +8,7 @@ public sealed record PendingDraft(
     string CompanySlug,
     FikenPurchaseDraftRequest Request,
     IReadOnlyList<PurchaseDocumentSource> Sources,
+    IReadOnlyList<ValidatedLocalFile> LocalFiles,
     string Summary,
     DateTimeOffset ExpiresAt);
 
@@ -24,12 +25,13 @@ public sealed class PendingDraftStore(TimeProvider time)
         string companySlug,
         FikenPurchaseDraftRequest request,
         IReadOnlyList<PurchaseDocumentSource> sources,
-        string summary)
+        string summary,
+        IReadOnlyList<ValidatedLocalFile>? localFiles = null)
     {
         RemoveExpired();
         var token = Base64UrlToken(RandomNumberGenerator.GetBytes(16));
         var expiresAt = time.GetUtcNow() + Lifetime;
-        _pending[token] = new PendingDraft(companySlug, request, sources, summary, expiresAt);
+        _pending[token] = new PendingDraft(companySlug, request, sources, localFiles ?? [], summary, expiresAt);
         return (token, expiresAt);
     }
 
