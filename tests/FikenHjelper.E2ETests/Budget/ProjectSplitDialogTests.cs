@@ -3,7 +3,6 @@ using Microsoft.Playwright;
 
 namespace FikenHjelper.E2ETests.Budget;
 
-[Collection(E2ECollection.Name)]
 public sealed class ProjectSplitDialogTests(PlaywrightFixture fixture) : E2ETestBase(fixture)
 {
     private const string Inntekt = BudgetTestData.SommerleirInntekt;

@@ -5,7 +5,6 @@ using Microsoft.Playwright;
 namespace FikenHjelper.E2ETests.Budget;
 
 /// <summary>Regresjonstest for prosjektvelgeren på budsjettposter (Fase 7, PR #40): avhukingen skal følge riktig prosjekt.</summary>
-[Collection(E2ECollection.Name)]
 public sealed class BudgetProjectPickerTests(PlaywrightFixture fixture) : E2ETestBase(fixture)
 {
     private static int Year => DateTime.Today.Year;

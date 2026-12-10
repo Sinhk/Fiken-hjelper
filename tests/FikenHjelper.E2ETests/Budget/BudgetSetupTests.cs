@@ -4,7 +4,6 @@ using Microsoft.Playwright;
 
 namespace FikenHjelper.E2ETests.Budget;
 
-[Collection(E2ECollection.Name)]
 public sealed class BudgetSetupTests(PlaywrightFixture fixture) : E2ETestBase(fixture)
 {
     private static int Year => DateTime.Today.Year;
