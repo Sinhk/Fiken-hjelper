@@ -63,6 +63,13 @@ public interface IFikenPurchasingClient
         PurchaseDocumentSource source,
         CancellationToken ct = default);
 
+    /// <summary>Laster opp en lokal fil (PDF eller bilde) direkte som vedlegg på kjøpsutkastet.</summary>
+    Task<CreatedResourceResult> UploadAttachmentToPurchaseDraftAsync(
+        string companySlug,
+        long draftId,
+        FikenUploadFile file,
+        CancellationToken ct = default);
+
     /// <param name="range">F.eks. "4000-7999" eller "1000-1500, 2000".</param>
     Task<IReadOnlyList<FikenAccount>> GetAccountsAsync(string companySlug, string range, CancellationToken ct = default);
 
@@ -83,3 +90,5 @@ public interface IFikenPurchasingClient
     /// <summary>Laster ned et dokument fra Fiken. Bare https-adresser hos fiken.no tillates (bearer-token sendes aldri andre steder).</summary>
     Task<FikenDownloadedFile> DownloadDocumentAsync(string documentUrl, long maxBytes, CancellationToken ct = default);
 }
+
+public sealed record FikenUploadFile(string FileName, string ContentType, byte[] Content);

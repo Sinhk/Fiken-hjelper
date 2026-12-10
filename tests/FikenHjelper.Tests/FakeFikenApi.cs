@@ -14,6 +14,8 @@ internal sealed class FakeFikenApi : IDisposable
 
     public List<(HttpMethod Method, string PathAndQuery, string? Body)> Calls { get; } = [];
 
+    public List<byte[]?> RawBodies { get; } = [];
+
     public string DataDirectory { get; } = Path.Combine(Path.GetTempPath(), "fh-fake-" + Guid.NewGuid().ToString("N"));
 
     public HttpClient Http { get; }
@@ -49,8 +51,10 @@ internal sealed class FakeFikenApi : IDisposable
 
     private async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
+        var rawBody = request.Content is null ? null : await request.Content.ReadAsByteArrayAsync(ct);
+        var body = rawBody is null ? null : Encoding.UTF8.GetString(rawBody);
         Calls.Add((request.Method, request.RequestUri!.PathAndQuery, body));
+        RawBodies.Add(rawBody);
         var key = $"{request.Method} {request.RequestUri.AbsolutePath}";
         if (_routes.TryGetValue(key, out var responder))
         {

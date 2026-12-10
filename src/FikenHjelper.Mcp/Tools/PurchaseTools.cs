@@ -34,6 +34,7 @@ public sealed class PurchaseTools(
     IFikenPurchasingClient purchasing,
     IBudgetStore budgetStore,
     WriteGuard writeGuard,
+    LocalAttachmentGuard localAttachmentGuard,
     PendingDraftStore pendingDrafts,
     McpSettings mcpSettings,
     TimeProvider time)
@@ -181,12 +182,14 @@ public sealed class PurchaseTools(
     });
 
     [McpServerTool(Name = "preview_purchase_draft", Title = "Forhåndsvis kjøpsutkast", ReadOnly = true, Idempotent = false, OpenWorld = true)]
-    [Description("Validerer et kjøpsutkast og viser nøyaktig hva som vil bli opprettet (uten å skrive noe til Fiken). Gir et confirmationToken (gyldig i 15 min) når alt er gyldig. Vis oppsummeringen og advarslene til brukeren, og kall create_purchase_draft bare etter at brukeren uttrykkelig har sagt ja.")]
+    [Description("Validerer et kjøpsutkast og viser nøyaktig hva som vil bli opprettet (uten å skrive noe til Fiken). Støtter vedlegg fra Fikens innboks, EHF eller lokale filer (PDF, PNG, JPG/JPEG, GIF, maks 10 MB). Gir et confirmationToken (gyldig i 15 min) når alt er gyldig. Vis oppsummeringen og advarslene til brukeren, og kall create_purchase_draft bare etter at brukeren uttrykkelig har sagt ja.")]
     public Task<object> PreviewPurchaseDraft(
         [Description("Linjer med tekst, kostnadskonto, beløp i kr (brutto) og eventuelt prosjekt per linje (Fiken API lagrer ett felles prosjekt for utkastet; ved ulike prosjekter opprettes utkastet uten prosjekt).")] PurchaseLineArgument[] lines,
         [Description("Innboksdokument som skal legges ved (fra list_inbox_documents).")] long? inboxDocumentId = null,
         [Description("Flere innboksdokumenter som skal legges ved (fra list_inbox_documents), f.eks. flere kvitteringer på samme refusjon.")] long[]? inboxDocumentIds = null,
         [Description("EHF-dokument som skal legges ved (fra list_ehf_documents). Leverandør, fakturanr., datoer og KID hentes derfra hvis de ikke oppgis.")] long? ehfDocumentId = null,
+        [Description("Full sti til en lokal fil (PDF, PNG, JPG/JPEG eller GIF, maks 10 MB) som skal lastes opp direkte på kjøpsutkastet.")] string? localFilePath = null,
+        [Description("Flere lokale filer (fulle stier) som skal lastes opp direkte på kjøpsutkastet.")] string[]? localFilePaths = null,
         [Description("Leverandørens contactId i Fiken. Utelat hvis leverandøren ikke finnes (velges da i Fiken).")] long? supplierContactId = null,
         [Description("Leverandørens fakturanummer.")] string? invoiceNumber = null,
         [Description("Fakturadato (ÅÅÅÅ-MM-DD).")] string? issueDate = null,
@@ -195,19 +198,35 @@ public sealed class PurchaseTools(
         CancellationToken ct = default) => ToolSupport.Run<object>(async () =>
     {
         var sources = NormalizeSources(inboxDocumentId, inboxDocumentIds, ehfDocumentId);
+        var localPaths = NormalizeLocalPaths(localFilePath, localFilePaths);
+        var totalRequestedAttachments = sources.Count + localPaths.Count;
 
         var slug = await context.GetCompanySlugAsync(ct);
         var today = ToolSupport.Today(time);
 
         var ehf = ehfDocumentId is { } e ? await purchasing.GetEhfDocumentAsync(slug, e, ct) : null;
         var inboxDocs = new List<FikenInboxDocument>();
-        if (sources.Count <= PurchaseDraftValidator.MaxAttachments)
+        var localFiles = new List<ValidatedLocalFile>();
+        var localErrors = new List<string>();
+        if (totalRequestedAttachments <= PurchaseDraftValidator.MaxAttachments)
         {
             foreach (var source in sources)
             {
                 if (source.InboxDocumentId is { } id)
                 {
                     inboxDocs.Add(await purchasing.GetInboxDocumentAsync(slug, id, ct));
+                }
+            }
+
+            foreach (var path in localPaths)
+            {
+                if (localAttachmentGuard.TryInspect(path, out var inspected, out var localError))
+                {
+                    localFiles.Add(inspected!);
+                }
+                else if (localError is not null)
+                {
+                    localErrors.Add(localError);
                 }
             }
         }
@@ -240,17 +259,23 @@ public sealed class PurchaseTools(
             ToolSupport.ParseDate(issueDate, nameof(issueDate)),
             ToolSupport.ParseDate(dueDate, nameof(dueDate)),
             kid,
-            (lines ?? []).Select(l => new PurchaseDraftLineInput(l.Text, l.Account, l.AmountKr, l.ProjectId)).ToList());
+            (lines ?? []).Select(l => new PurchaseDraftLineInput(l.Text, l.Account, l.AmountKr, l.ProjectId)).ToList(),
+            localPaths.Count);
         var validation = PurchaseDraftValidator.Validate(
             input,
             new PurchaseDraftContext(accounts, projects, drafts, supplierPurchases, supplier, ehf, inboxDocs, mcpSettings.PurchaseVatType, today));
+
+        var allErrors = validation.Errors.Concat(localErrors).ToList();
+        var isValid = validation.IsValid && localErrors.Count == 0;
 
         var company = await context.GetActiveCompanyAsync(ct);
         var decision = WriteGuard.Decide(company, mcpSettings.AllowedDraftCompanies);
         var accountNames = accounts.GroupBy(a => a.Code).ToDictionary(g => g.Key, g => g.First().Name);
         var projectNames = projects.GroupBy(p => p.ProjectId).ToDictionary(g => g.Key, g => g.First().Name);
         var inboxNames = inboxDocs.ToDictionary(d => d.DocumentId, d => d.Name ?? d.Filename);
-        var attachmentLabels = sources.Select(s => FormatSourceLabel(s, inboxNames, ehf)).ToList();
+        var attachmentLabels = sources.Select(s => FormatSourceLabel(s, inboxNames, ehf))
+            .Concat(localFiles.Select(LocalAttachmentGuard.FormatLabel))
+            .ToList();
 
         var summaryLines = (validation.Request?.Lines ?? []).Select(l => new
         {
@@ -269,14 +294,39 @@ public sealed class PurchaseTools(
 
         string? token = null;
         DateTimeOffset? expiresAt = null;
-        if (validation.IsValid && decision.Allowed)
+        if (isValid && decision.Allowed)
         {
-            (token, expiresAt) = pendingDrafts.Add(slug, validation.Request!, sources, summary!);
+            (token, expiresAt) = pendingDrafts.Add(slug, validation.Request!, sources, summary!, localFiles);
+        }
+
+        var attachmentsList = new List<object>();
+        foreach (var s in sources)
+        {
+            attachmentsList.Add(new
+            {
+                type = s.InboxDocumentId.HasValue ? "inbox" : "ehf",
+                s.InboxDocumentId,
+                s.EhfDocumentId,
+                name = GetSourceName(s, inboxNames, ehf)
+            });
+        }
+
+        foreach (var f in localFiles)
+        {
+            attachmentsList.Add(new
+            {
+                type = "local",
+                fileName = f.FileName,
+                fullPath = f.FullPath,
+                contentType = f.ContentType,
+                sizeBytes = f.SizeBytes,
+                name = f.FileName
+            });
         }
 
         return new
         {
-            valid = validation.IsValid,
+            valid = isValid,
             writeAllowed = decision.Allowed,
             writePolicy = decision.Reason,
             confirmationToken = token,
@@ -290,22 +340,16 @@ public sealed class PurchaseTools(
             projectId = validation.Request?.ProjectId,
             projectName = validation.Request?.ProjectId is { } draftPid ? projectNames.GetValueOrDefault(draftPid) : null,
             attachment = attachmentLabels.Count == 0 ? null : string.Join(", ", attachmentLabels),
-            attachments = sources.Select(s => new
-            {
-                type = s.InboxDocumentId.HasValue ? "inbox" : "ehf",
-                s.InboxDocumentId,
-                s.EhfDocumentId,
-                name = GetSourceName(s, inboxNames, ehf)
-            }).ToList(),
+            attachments = attachmentsList,
             paid = false,
             lines = summaryLines,
             totalKr = validation.TotalKr,
-            errors = validation.Errors,
+            errors = allErrors,
             warnings = validation.Warnings,
             summary,
             nextStep = token is not null
                 ? "Vis oppsummeringen og advarslene for brukeren. Kall create_purchase_draft med confirmationToken bare etter at brukeren har sagt ja."
-                : validation.IsValid
+                : isValid
                     ? "Utkastet er gyldig, men kan ikke opprettes i dette foretaket (se writePolicy)."
                     : "Rett feilene og kall preview_purchase_draft på nytt."
         };
@@ -343,6 +387,9 @@ public sealed class PurchaseTools(
         // Bilag kan ha blitt brukt i Fiken eller Web siden forhåndsvisningen.
         await EnsureSourcesStillUnusedAsync(slug, pending.Sources, sincePreview: true, ct);
 
+        // Lokale filer må også verifiseres (SHA-256) før utkastet opprettes i Fiken.
+        var verifiedLocalFiles = await VerifyLocalFilesAsync(pending.LocalFiles, sincePreview: true, ct);
+
         CreatedResourceResult created;
         try
         {
@@ -357,18 +404,21 @@ public sealed class PurchaseTools(
         var attached = new List<string>();
         var failed = new List<object>();
         string attachmentStatus;
-        if (pending.Sources.Count == 0)
+        var totalAttachments = pending.Sources.Count + verifiedLocalFiles.Count;
+        if (totalAttachments == 0)
         {
             attachmentStatus = "Ingen vedlegg valgt.";
         }
         else if (created.Id is not { } draftId)
         {
-            attachmentStatus = $"Utkastet ble opprettet, men Fiken returnerte ingen id, så {string.Join(", ", pending.Sources)} ikke ble lagt ved. Legg ved bilagene i Fiken.";
+            var missingNames = pending.Sources.Select(s => s.ToString())
+                .Concat(verifiedLocalFiles.Select(v => LocalAttachmentGuard.FormatLabel(v.Meta)));
+            attachmentStatus = $"Utkastet ble opprettet, men Fiken returnerte ingen id, så {string.Join(", ", missingNames)} ikke ble lagt ved. Legg ved bilagene i Fiken.";
         }
         else
         {
-            (attached, failed) = await AttachSourcesAsync(slug, draftId, pending.Sources, ct);
-            attachmentStatus = BuildAttachmentResultMessage(draftId, pending.Sources.Count, attached, failed, createdDraft: true);
+            (attached, failed) = await AttachAllAsync(slug, draftId, pending.Sources, verifiedLocalFiles, ct);
+            attachmentStatus = BuildAttachmentResultMessage(draftId, pending.Sources.Count, verifiedLocalFiles.Count, attached, failed, createdDraft: true);
         }
 
         return new
@@ -383,26 +433,32 @@ public sealed class PurchaseTools(
     });
 
     [McpServerTool(Name = "attach_to_purchase_draft", Title = "Legg ved bilag på kjøpsutkast", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true)]
-    [Description("Legger ett eller flere innboks- eller EHF-dokumenter ved et eksisterende kjøpsutkast (f.eks. hvis vedlegg feilet i create_purchase_draft, eller for å legge ved flere kvitteringer). Dokumentene markeres som brukt i Fiken. Spør brukeren først.")]
+    [Description("Legger ett eller flere innboks-, EHF- eller lokale dokumenter (PDF, PNG, JPG/JPEG, GIF, maks 10 MB) ved et eksisterende kjøpsutkast. Innboks- og EHF-dokumenter markeres som brukt i Fiken, mens lokale filer lastes opp direkte på utkastet. Spør brukeren først.")]
     public Task<object> AttachDocumentToPurchaseDraft(
         [Description("Kjøpsutkastets draftId.")] long draftId,
         [Description("Innboksdokument som skal legges ved.")] long? inboxDocumentId = null,
         [Description("Flere innboksdokumenter som skal legges ved på samme utkast.")] long[]? inboxDocumentIds = null,
         [Description("EHF-dokument som skal legges ved.")] long? ehfDocumentId = null,
+        [Description("Full sti til en lokal fil (PDF, PNG, JPG/JPEG eller GIF, maks 10 MB) som skal lastes opp direkte på kjøpsutkastet.")] string? localFilePath = null,
+        [Description("Flere lokale filer (fulle stier) som skal lastes opp direkte på kjøpsutkastet.")] string[]? localFilePaths = null,
         McpServer? server = null,
         CancellationToken ct = default) => ToolSupport.Run<object>(async () =>
     {
         await writeGuard.EnsureAllowedAsync(ct);
         var sources = NormalizeSources(inboxDocumentId, inboxDocumentIds, ehfDocumentId);
-        if (sources.Count == 0)
+        var localPaths = NormalizeLocalPaths(localFilePath, localFilePaths);
+        var totalRequested = sources.Count + localPaths.Count;
+        if (totalRequested == 0)
         {
-            throw new ArgumentException("Oppgi minst ett innboks- eller EHF-dokument.");
+            throw new ArgumentException("Oppgi minst ett innboks-, EHF- eller lokalt dokument.");
         }
 
-        if (sources.Count > PurchaseDraftValidator.MaxAttachments)
+        if (totalRequested > PurchaseDraftValidator.MaxAttachments)
         {
             throw new ArgumentException($"For mange vedlegg (maks {PurchaseDraftValidator.MaxAttachments}).");
         }
+
+        var localFiles = localPaths.Select(localAttachmentGuard.InspectOrThrow).ToList();
 
         var slug = await context.GetCompanySlugAsync(ct);
         var drafts = await purchasing.GetPurchaseDraftsAsync(slug, ct);
@@ -410,29 +466,91 @@ public sealed class PurchaseTools(
             ?? throw new McpException($"Fant ikke kjøpsutkast {draftId}. Vedlegg kan bare legges på kjøpsutkast.");
 
         var labels = await EnsureSourcesStillUnusedAsync(slug, sources, sincePreview: false, ct);
+        var allLabels = labels.Concat(localFiles.Select(LocalAttachmentGuard.FormatLabel)).ToList();
         var company = await context.GetActiveCompanyAsync(ct);
         var nb = CultureInfo.GetCultureInfo("nb-NO");
-        var promptDocText = sources.Count == 1
-            ? labels[0]
-            : $"{sources.Count} vedlegg ({string.Join(", ", labels)})";
+        var promptDocText = allLabels.Count == 1
+            ? allLabels[0]
+            : $"{allLabels.Count} vedlegg ({string.Join(", ", allLabels)})";
+        var actionEffectText = (sources.Count, localFiles.Count) switch
+        {
+            ( > 0, > 0) => "Innboks-/EHF-dokumentene markeres som brukt i Fiken, og de lokale filene lastes opp direkte på utkastet.",
+            ( > 0, 0) => sources.Count == 1 ? "Dokumentet markeres som brukt i Fiken." : "Dokumentene markeres som brukt i Fiken.",
+            _ => localFiles.Count == 1 ? "Den lokale filen lastes opp direkte på kjøpsutkastet i Fiken." : "De lokale filene lastes opp direkte på kjøpsutkastet i Fiken."
+        };
         await writeGuard.EnsureAllowedAndConfirmedAsync(
             server,
             $"Legge {promptDocText} ved kjøpsutkast {draftId} i «{company.Name ?? company.Slug}»?\n" +
             $"Utkastet: {draft.Contact?.Name ?? "uten leverandør"}, fakturanr. {draft.InvoiceNumber ?? "–"}, " +
-            $"totalt {(draft.GrossAmount / 100m).ToString("N2", nb)} kr. {(sources.Count == 1 ? "Dokumentet" : "Dokumentene")} markeres som brukt i Fiken.",
+            $"totalt {(draft.GrossAmount / 100m).ToString("N2", nb)} kr. {actionEffectText}",
             ct);
 
-        var (succeeded, failed) = await AttachSourcesAsync(slug, draftId, sources, ct);
+        var verifiedLocalFiles = await VerifyLocalFilesAsync(localFiles, sincePreview: false, ct);
+        var (succeeded, failed) = await AttachAllAsync(slug, draftId, sources, verifiedLocalFiles, ct);
+        var singleDocumentLabel = totalRequested == 1
+            ? (sources.Count == 1 ? sources[0].ToString() : LocalAttachmentGuard.FormatLabel(localFiles[0]))
+            : null;
         return new
         {
             attached = failed.Count == 0,
             draftId,
-            message = BuildAttachmentResultMessage(draftId, sources.Count, succeeded, failed, createdDraft: false),
-            document = sources.Count == 1 ? sources[0].ToString() : null,
+            message = BuildAttachmentResultMessage(draftId, sources.Count, verifiedLocalFiles.Count, succeeded, failed, createdDraft: false),
+            document = singleDocumentLabel,
             documents = succeeded,
             failed
         };
     });
+
+    internal static IReadOnlyList<string> NormalizeLocalPaths(string? localFilePath, string[]? localFilePaths)
+    {
+        var result = new List<string>();
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var seen = new HashSet<string>(comparer);
+
+        void AddPath(string raw, string paramName)
+        {
+            var trimmed = raw.Trim();
+            if (trimmed.Length == 0)
+            {
+                throw new ArgumentException("Filsti i vedleggslisten kan ikke være tom.", paramName);
+            }
+
+            string key;
+            try
+            {
+                key = Path.IsPathFullyQualified(trimmed) ? Path.GetFullPath(trimmed) : trimmed;
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                key = trimmed;
+            }
+
+            if (seen.Add(key))
+            {
+                result.Add(trimmed);
+            }
+        }
+
+        if (localFilePath is not null)
+        {
+            AddPath(localFilePath, nameof(localFilePath));
+        }
+
+        if (localFilePaths is not null)
+        {
+            foreach (var raw in localFilePaths)
+            {
+                if (raw is null)
+                {
+                    throw new ArgumentException("Filsti i localFilePaths kan ikke være null.", nameof(localFilePaths));
+                }
+
+                AddPath(raw, nameof(localFilePaths));
+            }
+        }
+
+        return result;
+    }
 
     internal static IReadOnlyList<PurchaseDocumentSource> NormalizeSources(
         long? inboxDocumentId,
@@ -480,10 +598,26 @@ public sealed class PurchaseTools(
         return sources;
     }
 
-    private async Task<(List<string> Attached, List<object> Failed)> AttachSourcesAsync(
+    private async Task<List<(ValidatedLocalFile Meta, FikenUploadFile Upload)>> VerifyLocalFilesAsync(
+        IReadOnlyList<ValidatedLocalFile> localFiles,
+        bool sincePreview,
+        CancellationToken ct)
+    {
+        var verified = new List<(ValidatedLocalFile, FikenUploadFile)>(localFiles.Count);
+        foreach (var local in localFiles)
+        {
+            var upload = await localAttachmentGuard.ReadVerifiedAsync(local, ct, sincePreview);
+            verified.Add((local, upload));
+        }
+
+        return verified;
+    }
+
+    private async Task<(List<string> Attached, List<object> Failed)> AttachAllAsync(
         string slug,
         long draftId,
         IReadOnlyList<PurchaseDocumentSource> sources,
+        IReadOnlyList<(ValidatedLocalFile Meta, FikenUploadFile Upload)> localFiles,
         CancellationToken ct)
     {
         var attached = new List<string>();
@@ -503,21 +637,52 @@ public sealed class PurchaseTools(
             }
         }
 
+        foreach (var (meta, upload) in localFiles)
+        {
+            var label = LocalAttachmentGuard.FormatLabel(meta);
+            try
+            {
+                await purchasing.UploadAttachmentToPurchaseDraftAsync(slug, draftId, upload, ct);
+                attached.Add(label);
+            }
+            catch (Exception ex) when (ex is FikenApiException or HttpRequestException or TimeoutException
+                || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+            {
+                var reason = ex is FikenApiException ? ex.Message : "Fiken svarte ikke";
+                failed.Add(new { document = label, error = reason });
+            }
+        }
+
         return (attached, failed);
     }
 
     private static string BuildAttachmentResultMessage(
         long draftId,
-        int totalRequested,
+        int sourceCount,
+        int localCount,
         IReadOnlyList<string> attached,
         IReadOnlyList<object> failed,
         bool createdDraft)
     {
+        var totalRequested = sourceCount + localCount;
         if (failed.Count == 0)
         {
-            return totalRequested == 1
-                ? $"{attached[0]} er lagt ved og markert som brukt i Fiken."
-                : $"{attached.Count} vedlegg ({string.Join(", ", attached)}) er lagt ved og markert som brukt i Fiken.";
+            if (sourceCount > 0 && localCount == 0)
+            {
+                return totalRequested == 1
+                    ? $"{attached[0]} er lagt ved og markert som brukt i Fiken."
+                    : $"{attached.Count} vedlegg ({string.Join(", ", attached)}) er lagt ved og markert som brukt i Fiken.";
+            }
+
+            if (sourceCount == 0 && localCount > 0)
+            {
+                return totalRequested == 1
+                    ? $"{attached[0]} er lastet opp og lagt ved kjøpsutkastet i Fiken."
+                    : $"{attached.Count} lokale filer ({string.Join(", ", attached)}) er lastet opp og lagt ved kjøpsutkastet i Fiken.";
+            }
+
+            return $"{attached.Count} vedlegg ({string.Join(", ", attached)}) er lagt ved kjøpsutkastet " +
+                   "(innboks-/EHF-dokumenter er markert som brukt, og lokale filer er lastet opp).";
         }
 
         var prefix = createdDraft

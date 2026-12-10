@@ -28,6 +28,19 @@ public sealed class McpSettings
     /// <summary>MVA-type på kjøpsutkastlinjer. Kretsen er ikke MVA-registrert, så bare NONE (netto = brutto) støttes.</summary>
     public string PurchaseVatType => PurchaseDraftValidator.DefaultVatType;
 
+    /// <summary>
+    /// Valgfri liste med tillatte mapper for lokal filopplasting til kjøpsutkast (skilt med <see cref="Path.PathSeparator"/>).
+    /// Når tom brukes standard mappevern (kjente hemmelighets- og systemmapper blokkeres).
+    /// </summary>
+    public string? AllowedUploadDirectories { get; set; }
+
+    public IReadOnlyList<string> ParsedAllowedUploadDirectories =>
+        (AllowedUploadDirectories ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(p => p.Trim('"'))
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .ToList();
+
     public IReadOnlySet<string> AllowedDraftCompanies =>
         (AllowDraftsForCompany ?? string.Empty)
             .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -90,6 +103,7 @@ public static class McpServiceRegistration
 
         services.AddScoped<FikenContextService>();
         services.AddScoped<WriteGuard>();
+        services.AddSingleton<LocalAttachmentGuard>();
         services.AddSingleton<PendingDraftStore>();
         services.AddScoped<FikenLookups>();
 

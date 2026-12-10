@@ -13,7 +13,8 @@ public sealed record PurchaseDraftInput(
     DateOnly? IssueDate,
     DateOnly? DueDate,
     string? Kid,
-    IReadOnlyList<PurchaseDraftLineInput> Lines);
+    IReadOnlyList<PurchaseDraftLineInput> Lines,
+    int LocalAttachmentCount = 0);
 
 /// <summary>Data fra Fiken som trengs for å validere et kjøpsutkast.</summary>
 public sealed record PurchaseDraftContext(
@@ -64,6 +65,9 @@ public static partial class PurchaseDraftValidator
         var projects = context.Projects.GroupBy(p => p.ProjectId).ToDictionary(g => g.Key, g => g.First());
         var ehf = context.EhfDocument;
 
+        var localCount = Math.Max(0, input.LocalAttachmentCount);
+        var totalAttachments = input.Sources.Count + localCount;
+
         // Kilde
         if (input.Sources.Any(s => !s.IsValid))
         {
@@ -73,11 +77,11 @@ public static partial class PurchaseDraftValidator
         {
             errors.Add("Bare ett EHF-dokument kan legges ved per kjøpsutkast.");
         }
-        else if (input.Sources.Count > MaxAttachments)
+        else if (totalAttachments > MaxAttachments)
         {
             errors.Add($"For mange vedlegg (maks {MaxAttachments}).");
         }
-        else if (input.Sources.Count == 0)
+        else if (totalAttachments == 0)
         {
             warnings.Add("Utkastet får ikke vedlegg. Husk å legge ved bilaget i Fiken.");
         }
@@ -253,12 +257,25 @@ public static partial class PurchaseDraftValidator
         {
             errors.Add($"Sum linjer ({FormatKr(totalOre)}) er ikke lik EHF-fakturaens brutto ({FormatKr(ehfGross)}).");
         }
-        else if (ehf is null && input.Sources.Any(s => s.InboxDocumentId.HasValue))
+        else if (ehf is null)
         {
             var inboxCount = input.Sources.Count(s => s.InboxDocumentId.HasValue);
-            warnings.Add(inboxCount == 1
-                ? "Kontroller at summen stemmer med bilaget i innboksen (beløpet kan ikke leses automatisk)."
-                : "Kontroller at summen stemmer med bilagene i innboksen (beløpet kan ikke leses automatisk).");
+            if (inboxCount > 0 && localCount > 0)
+            {
+                warnings.Add("Kontroller at summen stemmer med bilagene (beløpet kan ikke leses automatisk).");
+            }
+            else if (inboxCount > 0)
+            {
+                warnings.Add(inboxCount == 1
+                    ? "Kontroller at summen stemmer med bilaget i innboksen (beløpet kan ikke leses automatisk)."
+                    : "Kontroller at summen stemmer med bilagene i innboksen (beløpet kan ikke leses automatisk).");
+            }
+            else if (localCount > 0)
+            {
+                warnings.Add(localCount == 1
+                    ? "Kontroller at summen stemmer med det lokale bilaget (beløpet kan ikke leses automatisk)."
+                    : "Kontroller at summen stemmer med de lokale bilagene (beløpet kan ikke leses automatisk).");
+            }
         }
 
         // Duplikater

@@ -315,6 +315,39 @@ public sealed class PurchaseDraftValidatorTests
         Assert.Null(result.Request);
         Assert.Contains(result.Errors, e => e.Contains("fant ikke prosjekt 999"));
     }
+
+    [Fact]
+    public void LocalAttachmentCount_UpdatesWarningsAndEnforcesMaxLimit()
+    {
+        var singleLocal = PurchaseDraftValidator.Validate(
+            new PurchaseDraftInput([], 42, "F-1", new DateOnly(2026, 11, 20), null, null,
+                [new PurchaseDraftLineInput("Mat", "6800", 100m, 7)], LocalAttachmentCount: 1),
+            Context(supplier: Supplier));
+        Assert.True(singleLocal.IsValid, string.Join("; ", singleLocal.Errors));
+        Assert.DoesNotContain(singleLocal.Warnings, w => w.Contains("får ikke vedlegg"));
+        Assert.Contains(singleLocal.Warnings, w => w.Contains("det lokale bilaget"));
+
+        var multiLocal = PurchaseDraftValidator.Validate(
+            new PurchaseDraftInput([], 42, "F-1", new DateOnly(2026, 11, 20), null, null,
+                [new PurchaseDraftLineInput("Mat", "6800", 100m, 7)], LocalAttachmentCount: 2),
+            Context(supplier: Supplier));
+        Assert.True(multiLocal.IsValid);
+        Assert.Contains(multiLocal.Warnings, w => w.Contains("de lokale bilagene"));
+
+        var mixed = PurchaseDraftValidator.Validate(
+            new PurchaseDraftInput([PurchaseDocumentSource.Inbox(11)], 42, "F-1", new DateOnly(2026, 11, 20), null, null,
+                [new PurchaseDraftLineInput("Mat", "6800", 100m, 7)], LocalAttachmentCount: 1),
+            Context(supplier: Supplier, inboxDocs: [new FikenInboxDocument(11, "Kvittering", null, "k.pdf", false, null, null)]));
+        Assert.True(mixed.IsValid);
+        Assert.Contains(mixed.Warnings, w => w.Contains("stemmer med bilagene"));
+
+        var tooMany = PurchaseDraftValidator.Validate(
+            new PurchaseDraftInput([PurchaseDocumentSource.Inbox(11)], 42, "F-1", new DateOnly(2026, 11, 20), null, null,
+                [new PurchaseDraftLineInput("Mat", "6800", 100m, 7)], LocalAttachmentCount: PurchaseDraftValidator.MaxAttachments),
+            Context(supplier: Supplier));
+        Assert.False(tooMany.IsValid);
+        Assert.Contains(tooMany.Errors, e => e.Contains("For mange vedlegg"));
+    }
 }
 
 public sealed class PurchaseSuggestionBuilderTests

@@ -136,6 +136,73 @@ public sealed class FikenPurchasingClientTests
     }
 
     [Fact]
+    public async Task UploadAttachmentToPurchaseDraftAsync_SendsUnquotedMultipartWithFilenameAndRawBytes()
+    {
+        using var api = new FakeFikenApi();
+        string? contentType = null;
+        string? rawContentTypeHeader = null;
+        string? boundary = null;
+        api.On(HttpMethod.Post, "companies/test-as/purchases/drafts/555/attachments", (req, _) =>
+        {
+            contentType = req.Content?.Headers.ContentType?.MediaType;
+            rawContentTypeHeader = req.Content?.Headers.ContentType?.ToString();
+            boundary = req.Content?.Headers.ContentType?.Parameters
+                .FirstOrDefault(p => string.Equals(p.Name, "boundary", StringComparison.OrdinalIgnoreCase))
+                ?.Value;
+            return FakeFikenApi.Created("https://api.fiken.no/api/v2/companies/test-as/purchases/drafts/555/attachments/abc");
+        });
+        var client = api.CreateClient();
+        var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0xFF, 0x00, 0x80 };
+
+        var result = await client.UploadAttachmentToPurchaseDraftAsync(
+            "test-as",
+            555,
+            new FikenUploadFile("Kvittering_lør.png", "image/png", pngBytes),
+            TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.Location);
+        var call = Assert.Single(api.Calls);
+        Assert.Equal("/api/v2/companies/test-as/purchases/drafts/555/attachments", call.PathAndQuery);
+        Assert.Equal("multipart/form-data", contentType);
+        Assert.NotNull(rawContentTypeHeader);
+        Assert.NotNull(boundary);
+        Assert.DoesNotContain("\"", rawContentTypeHeader, StringComparison.Ordinal);
+
+        var rawBody = Assert.Single(api.RawBodies)!;
+        var expectedHeader = System.Text.Encoding.UTF8.GetBytes(
+            $"--{boundary}\r\n" +
+            "Content-Disposition: form-data; name=\"filename\"\r\n" +
+            "Content-Type: text/plain; charset=utf-8\r\n" +
+            "\r\n" +
+            "Kvittering_lør.png\r\n" +
+            $"--{boundary}\r\n" +
+            "Content-Disposition: form-data; name=\"file\"; filename=\"Kvittering_lør.png\"\r\n" +
+            "Content-Type: image/png\r\n" +
+            "\r\n");
+        var expectedFooter = System.Text.Encoding.ASCII.GetBytes($"\r\n--{boundary}--\r\n");
+        var expected = expectedHeader.Concat(pngBytes).Concat(expectedFooter).ToArray();
+        Assert.Equal(expected, rawBody);
+    }
+
+    [Fact]
+    public async Task UploadAttachmentToPurchaseDraftAsync_RejectsInvalidInputs()
+    {
+        using var api = new FakeFikenApi();
+        var client = api.CreateClient();
+        var ct = TestContext.Current.CancellationToken;
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            client.UploadAttachmentToPurchaseDraftAsync("test-as", 0, new FikenUploadFile("a.pdf", "application/pdf", [1]), ct));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.UploadAttachmentToPurchaseDraftAsync("test-as", 1, new FikenUploadFile("a.pdf", "application/pdf", []), ct));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.UploadAttachmentToPurchaseDraftAsync("test-as", 1, new FikenUploadFile(" ", "application/pdf", [1]), ct));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.UploadAttachmentToPurchaseDraftAsync("test-as", 1, new FikenUploadFile("bad\r\nname.pdf", "application/pdf", [1]), ct));
+        Assert.Empty(api.Calls);
+    }
+
+    [Fact]
     public async Task ReadEndpoints_UseExpectedPathsAndFilters()
     {
         using var api = new FakeFikenApi();

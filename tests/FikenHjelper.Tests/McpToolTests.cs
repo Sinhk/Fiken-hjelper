@@ -54,6 +54,7 @@ public sealed class McpPurchaseFlowTests : IDisposable
             client,
             new JsonBudgetStore(_api.DataDirectory),
             new WriteGuard(settings, context, _time),
+            new LocalAttachmentGuard(settings, store),
             pending ?? new PendingDraftStore(_time),
             settings,
             _time);
@@ -597,6 +598,202 @@ public sealed class McpPurchaseFlowTests : IDisposable
         Assert.Equal(8, second.GetProperty("lines")[1].GetProperty("projectId").GetInt64());
     }
 
+    [Fact]
+    public async Task PreviewThenCreate_WithLocalFilesAndInbox_ShowsPathsInDialogAndUploadsAll()
+    {
+        var tools = CreateTools(testCompany: false, allowList: "test-as");
+        var tempDir = Path.Combine(Path.GetTempPath(), "fh-mcp-flow-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var pdfPath = Path.Combine(tempDir, "kvittering.pdf");
+            var pngPath = Path.Combine(tempDir, "bilde.png");
+            File.WriteAllBytes(pdfPath, "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n"u8.ToArray());
+            File.WriteAllBytes(pngPath, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00]);
+
+            var preview = ToJson(await tools.PreviewPurchaseDraft(
+                Lines(),
+                inboxDocumentId: 11,
+                localFilePaths: [pdfPath, pngPath],
+                supplierContactId: 42,
+                issueDate: "2026-11-20",
+                ct: TestContext.Current.CancellationToken));
+
+            Assert.True(preview.GetProperty("valid").GetBoolean());
+            Assert.Equal(3, preview.GetProperty("attachments").GetArrayLength());
+            var summary = preview.GetProperty("summary").GetString()!;
+            Assert.Contains(pdfPath, summary);
+            Assert.Contains(pngPath, summary);
+            Assert.Contains("vedlegg (3)", summary);
+
+            var token = preview.GetProperty("confirmationToken").GetString()!;
+            var (result, dialog) = await CreateViaClientWithElicitationAsync(tools, token, () => Answer("accept", confirm: true));
+
+            Assert.NotEqual(true, result.IsError);
+            Assert.Contains(pdfPath, dialog!);
+            Assert.Contains(pngPath, dialog!);
+
+            var posts = _api.Calls.Where(c => c.Method == HttpMethod.Post).ToList();
+            Assert.Equal(4, posts.Count);
+            Assert.Equal("/api/v2/companies/test-as/purchases/drafts", posts[0].PathAndQuery);
+            Assert.Equal("/api/v2/companies/test-as/purchases/drafts/99/attachments?inboxDocumentId=11", posts[1].PathAndQuery);
+            Assert.Equal("/api/v2/companies/test-as/purchases/drafts/99/attachments", posts[2].PathAndQuery);
+            Assert.Contains("kvittering.pdf", posts[2].Body!);
+            Assert.Equal("/api/v2/companies/test-as/purchases/drafts/99/attachments", posts[3].PathAndQuery);
+            Assert.Contains("bilde.png", posts[3].Body!);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CreatePurchaseDraft_WhenLocalFileChangesAfterPreview_AbortsBeforeCreating()
+    {
+        var tools = CreateTools();
+        var tempDir = Path.Combine(Path.GetTempPath(), "fh-mcp-toctou-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var pdfPath = Path.Combine(tempDir, "kvittering.pdf");
+            File.WriteAllBytes(pdfPath, "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n"u8.ToArray());
+
+            var preview = ToJson(await tools.PreviewPurchaseDraft(
+                Lines(),
+                localFilePath: pdfPath,
+                supplierContactId: 42,
+                issueDate: "2026-11-20",
+                ct: TestContext.Current.CancellationToken));
+            Assert.True(preview.GetProperty("valid").GetBoolean());
+
+            File.WriteAllBytes(pdfPath, "%PDF-1.4\nmodified"u8.ToArray());
+
+            var ex = await Assert.ThrowsAsync<McpException>(() => tools.CreatePurchaseDraft(
+                preview.GetProperty("confirmationToken").GetString()!,
+                ct: TestContext.Current.CancellationToken));
+            Assert.Contains("endret siden forhåndsvisningen", ex.Message);
+            Assert.DoesNotContain(_api.Calls, c => c.Method == HttpMethod.Post);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PreviewPurchaseDraft_InvalidLocalFile_ReturnsValidationErrorWithoutToken()
+    {
+        var tools = CreateTools();
+        var tempDir = Path.Combine(Path.GetTempPath(), "fh-mcp-invalid-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var badPath = Path.Combine(tempDir, "falsk.pdf");
+            File.WriteAllText(badPath, "ikke en pdf");
+
+            var preview = ToJson(await tools.PreviewPurchaseDraft(
+                Lines(),
+                localFilePath: badPath,
+                supplierContactId: 42,
+                issueDate: "2026-11-20",
+                ct: TestContext.Current.CancellationToken));
+
+            Assert.False(preview.GetProperty("valid").GetBoolean());
+            Assert.Contains(preview.GetProperty("errors").EnumerateArray(), e => e.GetString()!.Contains("stemmer ikke med filendelsen"));
+            Assert.False(preview.TryGetProperty("confirmationToken", out _));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AttachDocumentToPurchaseDraft_WithLocalFiles_ShowsPathAndHandlesPartialFailure()
+    {
+        var tools = CreateTools(testCompany: false, allowList: "test-as", allowWithoutElicitation: true);
+        _api.Get("companies/test-as/purchases/drafts",
+            """[{"draftId":99,"invoiceNumber":"F-1","contact":{"contactId":42,"name":"Rema","customer":false,"supplier":true,"inactive":false},"paid":false,"lines":[{"text":"Mat","gross":100000}]}]""");
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "fh-mcp-attach-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var pdfPath = Path.Combine(tempDir, "kvittering.pdf");
+            var pngPath = Path.Combine(tempDir, "feil.png");
+            File.WriteAllBytes(pdfPath, "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n"u8.ToArray());
+            File.WriteAllBytes(pngPath, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00]);
+
+            var uploadCount = 0;
+            _api.On(HttpMethod.Post, "companies/test-as/purchases/drafts/99/attachments", (_, _) =>
+            {
+                uploadCount++;
+                return uploadCount == 1
+                    ? FakeFikenApi.Created("https://api.fiken.no/api/v2/companies/test-as/purchases/drafts/99/attachments/x")
+                    : FakeFikenApi.Json("""{"error":"feil"}""", System.Net.HttpStatusCode.BadRequest);
+            });
+
+            var ct = TestContext.Current.CancellationToken;
+            var clientToServer = new Pipe();
+            var serverToClient = new Pipe();
+            var options = new McpServerOptions
+            {
+                ToolCollection =
+                [
+                    McpServerTool.Create(
+                        (long draftId, McpServer server, CancellationToken toolCt,
+                            long? inboxDocumentId = null, long[]? inboxDocumentIds = null, long? ehfDocumentId = null,
+                            string? localFilePath = null, string[]? localFilePaths = null) =>
+                            tools.AttachDocumentToPurchaseDraft(draftId, inboxDocumentId, inboxDocumentIds, ehfDocumentId, localFilePath, localFilePaths, server, toolCt),
+                        new McpServerToolCreateOptions { Name = "attach_to_purchase_draft", SerializerOptions = ToolSupport.JsonOptions })
+                ]
+            };
+            await using var server = McpServer.Create(
+                new StreamServerTransport(clientToServer.Reader.AsStream(), serverToClient.Writer.AsStream()), options);
+            _ = server.RunAsync(ct);
+
+            string? dialogText = null;
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(clientToServer.Writer.AsStream(), serverToClient.Reader.AsStream()),
+                new McpClientOptions
+                {
+                    Handlers = new McpClientHandlers
+                    {
+                        ElicitationHandler = (req, _) =>
+                        {
+                            dialogText = req?.Message;
+                            return ValueTask.FromResult(Answer("accept", confirm: true));
+                        }
+                    }
+                },
+                cancellationToken: ct);
+
+            var callResult = await client.CallToolAsync(
+                "attach_to_purchase_draft",
+                new Dictionary<string, object?>
+                {
+                    ["draftId"] = 99,
+                    ["localFilePaths"] = new[] { pdfPath, pngPath }
+                },
+                cancellationToken: ct);
+
+            Assert.NotEqual(true, callResult.IsError);
+            Assert.Contains(pdfPath, dialogText!);
+            Assert.Contains(pngPath, dialogText!);
+
+            var json = JsonDocument.Parse(Text(callResult)).RootElement;
+            Assert.False(json.GetProperty("attached").GetBoolean());
+            Assert.Contains("1 av 2 vedlegg", json.GetProperty("message").GetString());
+            Assert.Single(json.GetProperty("documents").EnumerateArray());
+            Assert.Single(json.GetProperty("failed").EnumerateArray());
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     public void Dispose() => _api.Dispose();
 }
 
@@ -735,9 +932,16 @@ public sealed class McpStdioEndToEndTests : IDisposable
             }
         }
 
+        var previewTool = Assert.Single(tools, t => t.Name == "preview_purchase_draft");
+        var previewProps = previewTool.JsonSchema.GetProperty("properties");
+        foreach (var prop in new[] { "lines", "inboxDocumentId", "inboxDocumentIds", "ehfDocumentId", "localFilePath", "localFilePaths" })
+        {
+            Assert.True(previewProps.TryGetProperty(prop, out _), $"preview_purchase_draft mangler parameter {prop}");
+        }
+
         var attachTool = Assert.Single(tools, t => t.Name == "attach_to_purchase_draft");
         var attachProps = attachTool.JsonSchema.GetProperty("properties");
-        foreach (var prop in new[] { "draftId", "inboxDocumentId", "inboxDocumentIds", "ehfDocumentId" })
+        foreach (var prop in new[] { "draftId", "inboxDocumentId", "inboxDocumentIds", "ehfDocumentId", "localFilePath", "localFilePaths" })
         {
             Assert.True(attachProps.TryGetProperty(prop, out _), $"attach_to_purchase_draft mangler parameter {prop}");
         }
