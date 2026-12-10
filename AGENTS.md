@@ -33,7 +33,7 @@ Gjelder alle agenter (Claude Code, Antigravity m.fl.). `CLAUDE.md` importerer de
 ## Valg av løsninger
 - Bruk modne, aktivt vedlikeholdte open source-pakker med åpen lisens framfor å skrive egne parsere eller infrastruktur. Eksempler: CsvHelper for CSV, ClosedXML for Excel, MudBlazor for UI-komponenter. Skriv bare den tynne limkoden rundt.
 - Brukergrensesnitt, feilmeldinger og dokumentasjon skrives på norsk bokmål.
-- Kjør `dotnet build`, `dotnet test` og `dotnet format --verify-no-changes` før commit. CI (`.github/workflows/ci.yml`) kjører de samme sjekkene på alle PR-er mot `main`, og bygget feiler på kompilatoradvarsler.
+- Kjør `dotnet build`, `dotnet test tests/FikenHjelper.Tests` og `dotnet format --verify-no-changes` før commit. `dotnet test` på hele løsningen tar også med ende-til-ende-testene, som krever Chromium (installasjon står i README). Kjør dem som eget steg (`dotnet test tests/FikenHjelper.E2ETests`) når du endrer UI. CI (`.github/workflows/ci.yml`) kjører bygg, formatering og enhetstester i jobben «Bygg og test» og ende-til-ende-testene i en egen jobb, på alle PR-er mot `main`. Bygget feiler på kompilatoradvarsler.
 - Git-hooks (Husky.Net, `.husky/`) installeres ved første `dotnet build`. `pre-commit` sjekker staged filer for hemmeligheter med gitleaks og kjører `dotnet format` på endrede `.cs`-filer. `pre-push` sjekker commits som ikke er pushet med gitleaks. gitleaks må være installert (`winget install --id Gitleaks.Gitleaks -e` / `brew install gitleaks`).
 - Ikke hopp over hookene med `--no-verify`. Stopper gitleaks på noe som er falsk alarm, spør brukeren før det legges i `.gitleaksignore`.
 
