@@ -7,11 +7,12 @@ Verktøysamling i **.NET 11** for regnskapsfører/kasserer i **Romsdal og Nordm�
 ```
 FikenHjelper.slnx
 ├── src/FikenHjelper.Core             # Fiken API v2-klient, Min speiding-klient, fakturamotor, senere import/budsjett
-├── src/FikenHjelper.Web              # Blazor Web App (Interactive Server per side) – UI for import, forhåndsvisning og rapporter
+├── src/FikenHjelper.Web              # Blazor Web App (global Interactive Server, se `src/FikenHjelper.Web/AGENTS.md`) – UI for import, forhåndsvisning og rapporter
 ├── src/FikenHjelper.Mcp              # (Fase 4) C# MCP-server for AI-assistert bilagsbehandling og analyse
 ├── src/FikenHjelper.AppHost          # (Fase 5) .NET Aspire AppHost for felles oppstart og Aspire Dashboard
 ├── src/FikenHjelper.ServiceDefaults  # (Fase 5) Felles OpenTelemetry, helsesjekker og tjenesteoppdagelse
-└── tests/FikenHjelper.Tests          # xUnit-tester for parsing, kundematching, beløp/øre, rate-limiting
+├── tests/FikenHjelper.Tests          # xUnit-tester for parsing, kundematching, beløp/øre, rate-limiting
+└── tests/FikenHjelper.E2ETests       # Ende-til-ende-tester med Playwright mot appen og en falsk Fiken
 ```
 
 ### Faste sikkerhetsregler
@@ -24,7 +25,7 @@ FikenHjelper.slnx
 ### UI og komponentbibliotek
 - For Fase 1 ble det laget en enkel egen `SearchableSelect`-komponent uten ekstra pakkeavhengigheter for å komme raskt i mål.
 - **Valgt bibliotek: MudBlazor (MIT).** Vurdert mot Radzen.Blazor og Microsoft Fluent UI Blazor. MudBlazor ble valgt for bredde, dokumentasjon og ren C#-API (`MudDataGrid`, `MudSelect`/`MudAutocomplete`, dialoger, snackbar, tema).
-  - Appen bruker interaktivitet per side, så MudBlazor-providerne ligger i `Components/Shared/MudProviders.razor` og legges øverst i hver interaktive side som bruker MudBlazor (layouten er statisk).
+  - Appen bruker global Interactive Server (`@rendermode` på `<Routes />` og `<HeadOutlet />` i `App.razor`; `/Error` er unntatt med `[ExcludeFromInteractiveRouting]`). MudBlazor-providerne ligger i `Components/Shared/MudProviders.razor` og legges øverst i hver side som bruker MudBlazor.
   - Temaet bruker appens grønne farger. Bootstrap finnes fortsatt for eldre sider.
   - Fase 3-sidene er bygget med MudBlazor. `SearchableSelect` og håndskrevne tabeller i Fase 1 kan byttes ut gradvis.
 - Grafer er ikke prioritert nå. Til årsmøtet lages presentasjonen fortsatt i Word/Google Docs, så eksporten må gi tall som er enkle å lime inn der.
