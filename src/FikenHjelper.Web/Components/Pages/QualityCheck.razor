@@ -11,8 +11,6 @@
 @inject ILogger<QualityCheck> Logger
 
 <PageTitle>Kvalitetssjekk – Fiken-hjelper</PageTitle>
-<PageErrorBoundary>
-<MudProviders />
 
 <MudStack Spacing="4">
     <MudPaper Class="pa-4" Outlined>
@@ -245,7 +243,6 @@
         }
     }
 </MudStack>
-</PageErrorBoundary>
 
 @code {
     private static readonly CultureInfo Nb = CultureInfo.GetCultureInfo("nb-NO");

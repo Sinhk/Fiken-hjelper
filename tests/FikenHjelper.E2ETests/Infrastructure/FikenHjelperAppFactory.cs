@@ -249,7 +249,7 @@ public sealed class FikenHjelperAppFactory : WebApplicationFactory<Program>
             }
 
             /// <summary>
-            /// Error og verre, pluss unntak som feilgrensen (<c>ErrorBoundary</c>/<c>PageErrorBoundary</c>) fanger:
+            /// Error og verre, pluss unntak som feilgrensen (<c>ErrorBoundary</c> i <c>MainLayout</c>) fanger:
             /// de logges bare som Warning (hendelse 100, «Unhandled exception rendering component»).
             /// Andre advarsler (DataProtection, render mode for seksjoner m.fl.) er støy og telles ikke.
             /// </summary>

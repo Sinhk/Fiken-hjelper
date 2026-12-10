@@ -7,8 +7,6 @@
 @inject ISnackbar Snackbar
 
 <PageTitle>Tilskudd – Fiken-hjelper</PageTitle>
-<PageErrorBoundary>
-<MudProviders />
 
 <MudStack Spacing="4">
     <MudPaper Class="pa-4" Outlined>
@@ -229,7 +227,6 @@
         </MudExpansionPanel>
     </MudExpansionPanels>
 </MudStack>
-</PageErrorBoundary>
 
 @code {
     private static readonly CultureInfo Nb = CultureInfo.GetCultureInfo("nb-NO");
@@ -250,8 +247,7 @@
 
     private static readonly Dictionary<string, object> downloadAttributes = new()
     {
-        ["download"] = "",
-        ["data-enhance-nav"] = "false"
+        ["download"] = ""
     };
 
     private ClipboardCopier Clipboard => clipboard ??= new ClipboardCopier(JS, Snackbar, Logger);

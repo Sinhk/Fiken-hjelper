@@ -4,8 +4,6 @@
 @implements IAsyncDisposable
 
 <PageTitle>@(isNew ? "Nytt tilskudd" : grant?.DisplayName ?? "Tilskudd") – Fiken-hjelper</PageTitle>
-<PageErrorBoundary>
-<MudProviders />
 <NavigationLock ConfirmExternalNavigation="isDirty" OnBeforeInternalNavigation="OnBeforeInternalNavigation" />
 
 <CascadingValue Value="inputErrors" IsFixed>
@@ -448,7 +446,6 @@
     }
 </MudStack>
 </CascadingValue>
-</PageErrorBoundary>
 
 @code {
     private RenderFragment AccountTable(IReadOnlyList<GrantAccountSum> accounts, string kind, decimal manual) => __builder =>
