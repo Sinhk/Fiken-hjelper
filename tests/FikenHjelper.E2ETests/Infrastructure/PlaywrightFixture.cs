@@ -17,6 +17,9 @@ public sealed class PlaywrightFixture : IAsyncLifetime
     /// <summary>Den falske Fiken-klienten. Bruk den til å legge inn data og sjekke at ingenting ble skrevet.</summary>
     public FakeFikenClient Fiken => App.Fiken;
 
+    /// <summary>Kall mot falsk Min speiding (tom når demodata brukes).</summary>
+    public IReadOnlyList<MinSpeidingCall> MinSpeidingCalls => App.MinSpeiding.Calls;
+
     public string BaseUrl => App.BaseUrl;
 
     public async ValueTask InitializeAsync()
