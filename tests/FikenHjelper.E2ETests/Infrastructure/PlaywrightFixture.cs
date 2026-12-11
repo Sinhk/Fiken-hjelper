@@ -119,6 +119,8 @@ public abstract class E2ETestBase : IAsyncLifetime
     {
         // Ingen test skal ha utløst utgående nettkall (de er blokkert, men skal heller ikke forsøkes).
         Assert.Empty(Fixture.App.BlockedRequests);
+        // Ingen test skal ha utløst feil på serveren (f.eks. ubehandlede unntak i komponenter).
+        Assert.Empty(Fixture.App.ServerErrors);
         return ValueTask.CompletedTask;
     }
 }
@@ -131,6 +133,7 @@ public sealed class E2EPage : IAsyncDisposable
     private readonly IBrowserContext _context;
     private readonly string _baseUrl;
     private readonly List<string> _consoleErrors = [];
+    private readonly List<string> _pageErrors = [];
 
     public E2EPage(IBrowserContext context, IPage page, string baseUrl)
     {
@@ -147,14 +150,45 @@ public sealed class E2EPage : IAsyncDisposable
                 }
             }
         };
+        // Ubehandlede JavaScript-unntak havner ikke i konsollen som «error», men som pageerror.
+        page.PageError += (_, message) =>
+        {
+            lock (_consoleErrors)
+            {
+                _pageErrors.Add(message);
+            }
+        };
     }
 
     public IPage Page { get; }
 
+    /// <summary>Feilmeldinger nettleseren har skrevet til konsollen, og ubehandlede JavaScript-unntak.</summary>
+    public IReadOnlyList<string> ConsoleErrors
+    {
+        get
+        {
+            lock (_consoleErrors)
+            {
+                return [.. _consoleErrors, .. _pageErrors.Select(e => "Ubehandlet JavaScript-unntak: " + e)];
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sjekker at siden ikke viser noen feilgrense (siden eller layouten) eller Blazors feillinje,
+    /// og at nettleseren ikke har logget konsollfeil eller ubehandlede JavaScript-unntak.
+    /// </summary>
+    public async Task AssertNoErrorsAsync()
+    {
+        await Assertions.Expect(Page.GetByText("Noe gikk galt")).ToHaveCountAsync(0);
+        await Assertions.Expect(Page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+        Assert.Empty(ConsoleErrors);
+    }
+
     /// <summary>
     /// Navigerer til en sti (f.eks. <c>/budsjett</c>). Er siden interaktiv (InteractiveServer), venter den til
     /// Blazor-kretsen er oppe og første render fra serveren er brukt. Sidene prerendres først, så uten ventingen
-    /// kan et klikk gå tapt. Statiske sider (som forsiden) har ingen krets, og da er DOMContentLoaded nok.
+    /// kan et klikk gå tapt. Statiske sider (som /Error) har ingen krets, og da er DOMContentLoaded nok.
     /// </summary>
     public async Task GotoAsync(string path)
     {

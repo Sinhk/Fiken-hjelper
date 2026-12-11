@@ -144,9 +144,7 @@ public sealed class ProjectSplitDialogTests(PlaywrightFixture fixture) : E2ETest
         Assert.All(lines, l => Assert.Null(l.ProjectShares));
     }
 
-    [Theory(Skip = "Mistenkt feil i appen: DecimalField beholder forrige gyldige verdi (50) når teksten er ugyldig, og "
-        + "ProjectSplitDialog bruker ikke InputErrorTracker. Feilmeldingen vises, men «Bruk» og Enter er fortsatt aktive og "
-        + "bruker den gamle fordelingen 50/50 mens feltet viser feil.")]
+    [Theory]
     [InlineData("abc")]
     [InlineData("150")]
     [InlineData("-5")]
@@ -164,7 +162,30 @@ public sealed class ProjectSplitDialogTests(PlaywrightFixture fixture) : E2ETest
 
         await Assertions.Expect(Apply(dialog)).ToBeDisabledAsync();
         await Share(dialog, Inntekt).PressAsync("Enter");
+
+        // Enter er behandlet uten å lukke dialogen: en ny endring (som krever en rundtur til serveren) virker,
+        // og dialogen er fortsatt åpen. Siden bak er uendret.
+        await Share(dialog, Inntekt).FillAsync("50");
+        await Assertions.Expect(Apply(dialog)).ToBeEnabledAsync();
         await Assertions.Expect(dialog).ToBeVisibleAsync();
         await Assertions.Expect(p.GetByText("Ulagrede endringer")).ToBeHiddenAsync();
+    }
+
+    [Fact]
+    public async Task Fordel_likt_retter_opp_et_felt_med_ugyldig_tekst()
+    {
+        var (page, dialog) = await OpenDialogAsync();
+        await using var _ = page;
+
+        await Share(dialog, Inntekt).FillAsync("50");
+        await Share(dialog, Kostnad).FillAsync("50");
+        await Share(dialog, Inntekt).FillAsync("abc");
+        await Assertions.Expect(Apply(dialog)).ToBeDisabledAsync();
+
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Fordel likt" }).ClickAsync();
+
+        await Assertions.Expect(Share(dialog, Inntekt)).ToHaveValueAsync("50");
+        await Assertions.Expect(Apply(dialog)).ToBeEnabledAsync();
+        await Assertions.Expect(dialog.GetByText("Andelen må være mellom 0 og 100 %.")).ToBeHiddenAsync();
     }
 }

@@ -63,4 +63,31 @@ public sealed class SmokeTests(PlaywrightFixture fixture) : E2ETestBase(fixture)
         Assert.True(Fixture.Fiken.CallCount(nameof(FakeFikenClient.GetJournalEntriesAsync)) > 0);
         Assert.Empty(Fixture.Fiken.WriteCalls);
     }
+
+    [Fact]
+    public async Task Ukjent_adresse_gir_404_med_siden_Fant_ikke_siden()
+    {
+        await using var page = await Fixture.NewPageAsync();
+
+        var response = await page.Page.GotoAsync(Fixture.BaseUrl + "/finnes-ikke");
+
+        Assert.Equal(404, response?.Status);
+        await Assertions.Expect(page.Page.Locator("h1")).ToContainTextAsync("Fant ikke siden");
+    }
+
+    [Fact]
+    public async Task Feilsiden_er_statisk_og_menyen_navigerer_videre_til_interaktiv_side()
+    {
+        await using var page = await Fixture.NewPageAsync();
+
+        var response = await page.Page.GotoAsync(Fixture.BaseUrl + "/Error");
+
+        Assert.NotNull(response);
+        Assert.DoesNotContain("\"type\":\"server\"", await response.TextAsync(), StringComparison.Ordinal);
+        await Assertions.Expect(page.Page.Locator("h1")).ToContainTextAsync("Det oppstod en feil");
+        await page.Page.GetByRole(AriaRole.Link, new() { Name = "Kvalitetssjekk" }).ClickAsync();
+        await Assertions.Expect(page.Page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/kvalitetssjekk$"));
+        await Assertions.Expect(page.Page.Locator("h1")).ToContainTextAsync("Kvalitetssjekk");
+        await page.WaitForInteractiveAsync();
+    }
 }
