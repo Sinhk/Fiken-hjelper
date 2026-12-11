@@ -146,7 +146,7 @@ GitHub Actions (`.github/workflows/ci.yml`) kjører på alle pull requests mot `
 - enhetstestene, med resultater i jobbsammendraget og som nedlastbar `test-results`-artefakt
 - ende-til-ende-testene i en egen jobb (`e2e`, nettleser installeres og mellomlagres), med resultater i `e2e-test-results`
 
-`main` krever at CI er grønn før en PR kan merges.
+Jobben «Bygg og test» er påkrevd før en PR kan merges til `main`. «Ende-til-ende-tester» kjører på alle PR-er, men er foreløpig ikke påkrevd.
 
 ## Sikkerhetsprinsipper
 - Alle fakturaer opprettes **kun som utkast** i Fiken (`POST /companies/{slug}/invoices/drafts`). Ingenting bokføres eller sendes automatisk.

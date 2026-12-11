@@ -172,12 +172,21 @@
         rows[^1].Share = 100m - each * (rows.Count - 1);
     }
 
-    private void Submit() => MudDialog.Close(DialogResult.Ok(rows));
+    private void Submit()
+    {
+        // Én vakt for både «Bruk» og Enter. Knappen er avslått når fordelingen er ugyldig, men Submit skal ikke stole på det.
+        if (!IsValid)
+        {
+            return;
+        }
+
+        MudDialog.Close(DialogResult.Ok(rows));
+    }
 
     /// <summary>Enter i et andelsfelt lagrer fordelingen når den går opp. Ellers vises meldingen under tabellen.</summary>
     private void HandleKeyDown(KeyboardEventArgs e)
     {
-        if (e.Key is "Enter" or "NumpadEnter" && IsValid)
+        if (e.Key is "Enter" or "NumpadEnter")
         {
             Submit();
         }
