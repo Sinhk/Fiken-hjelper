@@ -95,6 +95,16 @@ Web-appen og MCP-serveren kan kjøre samtidig. Fornyelse av Fiken-innloggingen o
 dotnet test
 ```
 
+Ende-til-ende-testene (`tests/FikenHjelper.E2ETests`) starter hele appen mot en **falsk Fiken** med oppdiktede data og styrer den med Playwright og headless Chromium. De trenger ingen Fiken-innlogging og rører ingen ekte data. Installer Chromium én gang etter første bygg:
+
+```powershell
+dotnet build tests/FikenHjelper.E2ETests
+pwsh tests/FikenHjelper.E2ETests/bin/Debug/net11.0/playwright.ps1 install chromium
+dotnet test tests/FikenHjelper.E2ETests
+```
+
+Vil du hoppe over dem, bruk `dotnet test tests/FikenHjelper.Tests` eller `dotnet test --filter "Category!=E2E"`.
+
 ### Git-hooks
 Første `dotnet build` installerer git-hooks med [Husky.Net](https://alirezanet.github.io/Husky.Net/) (`.husky/`):
 - **pre-commit:** [gitleaks](https://github.com/gitleaks/gitleaks) stopper commits med hemmeligheter, og `dotnet format` sjekker endrede `.cs`-filer.
@@ -133,7 +143,8 @@ dotnet user-secrets --project src/FikenHjelper.AppHost set "Parameters:fiken-api
 GitHub Actions (`.github/workflows/ci.yml`) kjører på alle pull requests mot `main` og ved push til `main`. Sjekkene er:
 - bygg i Release der kompilatoradvarsler gir feil (`-warnaserror`)
 - formateringssjekk med `dotnet format --verify-no-changes` (kjør `dotnet format` lokalt for å rette opp)
-- alle tester, med resultater i jobbsammendraget og som nedlastbar `test-results`-artefakt
+- enhetstestene, med resultater i jobbsammendraget og som nedlastbar `test-results`-artefakt
+- ende-til-ende-testene i en egen jobb (`e2e`, nettleser installeres og mellomlagres), med resultater i `e2e-test-results`
 
 `main` krever at CI er grønn før en PR kan merges.
 

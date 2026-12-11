@@ -7,6 +7,7 @@
     <Project Path="src/FikenHjelper.Web/FikenHjelper.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/FikenHjelper.E2ETests/FikenHjelper.E2ETests.csproj" />
     <Project Path="tests/FikenHjelper.Tests/FikenHjelper.Tests.csproj" />
   </Folder>
 </Solution>
