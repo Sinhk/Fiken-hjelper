@@ -5,7 +5,6 @@ using Microsoft.Playwright;
 
 namespace FikenHjelper.E2ETests.Invoicing;
 
-[Collection(E2ECollection.Name)]
 public sealed class InvoiceDraftTests(PlaywrightFixture fixture) : E2ETestBase(fixture)
 {
     private const string Sommerleir = "101 – Sommerleir";

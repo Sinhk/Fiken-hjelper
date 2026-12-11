@@ -3,12 +3,21 @@ using Microsoft.Playwright;
 namespace FikenHjelper.E2ETests.Infrastructure;
 
 /// <summary>
-/// Delt mellom alle E2E-testklasser (samlingen <see cref="E2ECollection"/>): starter appen med falsk Fiken,
-/// Playwright og headless Chromium én gang. Hver test får egen nettleserkontekst og side via
+/// Én per testklasse (<c>IClassFixture</c> via <see cref="E2ETestBase"/>): starter appen med falsk Fiken,
+/// Playwright og headless Chromium én gang for klassen. Testklassene kjører parallelt, hver med egen app og datamappe;
+/// testene i én klasse kjører etter hverandre. Hver test får egen nettleserkontekst og side via
 /// <see cref="NewPageAsync"/>, og <see cref="E2ETestBase"/> nullstiller dataene før hver test.
 /// </summary>
 public sealed class PlaywrightFixture : IAsyncLifetime
 {
+    /// <summary>
+    /// Handlinger og venting på kretsen har 30 s, men Playwrights standard for <c>Expect</c> er 5 s. Flere apper og
+    /// nettlesere kjører parallelt, så første <c>Expect</c> etter innlasting kan ta lengre tid på en treg maskin.
+    /// Innstillingen er global for alle <c>Assertions.Expect</c>-kall i prosessen.
+    /// </summary>
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void SetExpectTimeout() => Assertions.SetDefaultExpectTimeout(10_000);
+
     private IPlaywright? _playwright;
     private IBrowser? _browser;
 
@@ -33,7 +42,7 @@ public sealed class PlaywrightFixture : IAsyncLifetime
         catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist", StringComparison.Ordinal)
             || ex.Message.Contains("playwright install", StringComparison.OrdinalIgnoreCase))
         {
-            await DisposeAsync();
+            await TryDisposeAsync();
             throw new InvalidOperationException(
                 "Chromium for Playwright er ikke installert. Installer den én gang med: "
                 + "pwsh tests/FikenHjelper.E2ETests/bin/Debug/net11.0/playwright.ps1 install chromium "
@@ -43,8 +52,21 @@ public sealed class PlaywrightFixture : IAsyncLifetime
         }
         catch
         {
-            await DisposeAsync();
+            await TryDisposeAsync();
             throw;
+        }
+    }
+
+    /// <summary>Rydder etter mislykket oppstart uten at et unntak fra oppryddingen skjuler den opprinnelige feilen.</summary>
+    private async Task TryDisposeAsync()
+    {
+        try
+        {
+            await DisposeAsync();
+        }
+        catch
+        {
+            // Den opprinnelige oppstartsfeilen er viktigst.
         }
     }
 
@@ -68,18 +90,20 @@ public sealed class PlaywrightFixture : IAsyncLifetime
     {
         try
         {
-            if (_browser is not null)
+            var browser = _browser;
+            _browser = null;
+            if (browser is not null)
             {
-                await _browser.CloseAsync();
-                _browser = null;
+                await browser.CloseAsync();
             }
         }
         finally
         {
             try
             {
-                _playwright?.Dispose();
+                var playwright = _playwright;
                 _playwright = null;
+                playwright?.Dispose();
             }
             finally
             {
@@ -89,18 +113,12 @@ public sealed class PlaywrightFixture : IAsyncLifetime
     }
 }
 
-[CollectionDefinition(Name)]
-public sealed class E2ECollection : ICollectionFixture<PlaywrightFixture>
-{
-    public const string Name = "E2E";
-}
-
 /// <summary>
-/// Basisklasse for E2E-testklasser (merk klassen med <c>[Collection(E2ECollection.Name)]</c>). Nullstiller
+/// Basisklasse for E2E-testklasser (fixture per klasse). Nullstiller
 /// falsk Fiken, cache og datamappe før hver test, så testene er uavhengige av rekkefølgen.
 /// Seed data i testen selv, før siden åpnes.
 /// </summary>
-public abstract class E2ETestBase : IAsyncLifetime
+public abstract class E2ETestBase : IAsyncLifetime, IClassFixture<PlaywrightFixture>
 {
     protected E2ETestBase(PlaywrightFixture fixture)
     {

@@ -4,7 +4,6 @@ using Microsoft.Playwright;
 
 namespace FikenHjelper.E2ETests;
 
-[Collection(E2ECollection.Name)]
 public sealed class SmokeTests(PlaywrightFixture fixture) : E2ETestBase(fixture)
 {
     [Fact]
