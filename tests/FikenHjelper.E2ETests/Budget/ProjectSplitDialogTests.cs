@@ -1,3 +1,4 @@
+using FikenHjelper.Core.Text;
 using FikenHjelper.E2ETests.Infrastructure;
 using Microsoft.Playwright;
 
@@ -180,11 +181,12 @@ public sealed class ProjectSplitDialogTests(PlaywrightFixture fixture) : E2ETest
         await Share(dialog, Kostnad).FillAsync("50");
         await Share(dialog, Inntekt).FillAsync("abc");
         await Assertions.Expect(Apply(dialog)).ToBeDisabledAsync();
+        await Assertions.Expect(dialog.GetByText(DecimalInput.InvalidMessage)).ToBeVisibleAsync();
 
         await dialog.GetByRole(AriaRole.Button, new() { Name = "Fordel likt" }).ClickAsync();
 
         await Assertions.Expect(Share(dialog, Inntekt)).ToHaveValueAsync("50");
         await Assertions.Expect(Apply(dialog)).ToBeEnabledAsync();
-        await Assertions.Expect(dialog.GetByText("Andelen må være mellom 0 og 100 %.")).ToBeHiddenAsync();
+        await Assertions.Expect(dialog.GetByText(DecimalInput.InvalidMessage)).ToBeHiddenAsync();
     }
 }

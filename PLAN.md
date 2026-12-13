@@ -7,11 +7,12 @@ Verktøysamling i **.NET 11** for regnskapsfører/kasserer i **Romsdal og Nordm�
 ```
 FikenHjelper.slnx
 ├── src/FikenHjelper.Core             # Fiken API v2-klient, Min speiding-klient, fakturamotor, senere import/budsjett
-├── src/FikenHjelper.Web              # Blazor Web App (Interactive Server per side) – UI for import, forhåndsvisning og rapporter
+├── src/FikenHjelper.Web              # Blazor Web App (global Interactive Server, se `src/FikenHjelper.Web/AGENTS.md`) – UI for import, forhåndsvisning og rapporter
 ├── src/FikenHjelper.Mcp              # (Fase 4) C# MCP-server for AI-assistert bilagsbehandling og analyse
 ├── src/FikenHjelper.AppHost          # (Fase 5) .NET Aspire AppHost for felles oppstart og Aspire Dashboard
 ├── src/FikenHjelper.ServiceDefaults  # (Fase 5) Felles OpenTelemetry, helsesjekker og tjenesteoppdagelse
-└── tests/FikenHjelper.Tests          # xUnit-tester for parsing, kundematching, beløp/øre, rate-limiting
+├── tests/FikenHjelper.Tests          # xUnit-tester for parsing, kundematching, beløp/øre, rate-limiting
+└── tests/FikenHjelper.E2ETests       # Ende-til-ende-tester med Playwright mot appen og en falsk Fiken
 ```
 
 ### Faste sikkerhetsregler
@@ -24,7 +25,7 @@ FikenHjelper.slnx
 ### UI og komponentbibliotek
 - For Fase 1 ble det laget en enkel egen `SearchableSelect`-komponent uten ekstra pakkeavhengigheter for å komme raskt i mål.
 - **Valgt bibliotek: MudBlazor (MIT).** Vurdert mot Radzen.Blazor og Microsoft Fluent UI Blazor. MudBlazor ble valgt for bredde, dokumentasjon og ren C#-API (`MudDataGrid`, `MudSelect`/`MudAutocomplete`, dialoger, snackbar, tema).
-  - Appen bruker interaktivitet per side, så MudBlazor-providerne ligger i `Components/Shared/MudProviders.razor` og legges øverst i hver interaktive side som bruker MudBlazor (layouten er statisk).
+  - Appen bruker global Interactive Server (`@rendermode` på `<Routes />` og `<HeadOutlet />` i `App.razor`; `/Error` er unntatt med `[ExcludeFromInteractiveRouting]`). MudBlazor-providerne ligger i `Components/Shared/MudProviders.razor` og legges øverst i hver side som bruker MudBlazor.
   - Temaet bruker appens grønne farger. Bootstrap finnes fortsatt for eldre sider.
   - Fase 3-sidene er bygget med MudBlazor. `SearchableSelect` og håndskrevne tabeller i Fase 1 kan byttes ut gradvis.
 - Grafer er ikke prioritert nå. Til årsmøtet lages presentasjonen fortsatt i Word/Google Docs, så eksporten må gi tall som er enkle å lime inn der.
@@ -222,8 +223,7 @@ FikenHjelper.slnx
 - **Kjente punkter:**
   - Rettelsene i PR #51 (global interaktiv ruting så `NavigationLock` virker for lenker i appen, og sperre for ugyldig andel i fordelingsdialogen) ligger nederst i stacken. Testene for dem er slått på, og `GrantEditTests` og røyktester for 404- og feilsiden er lagt til.
   - `/kvalitetssjekk` har ikke egne E2E-tester ennå. Tilskuddssidene er dekket av `GrantEditTests` (ulagrede endringer, navigasjonslås, Excel-eksport) og `GrantProjectTests` (andelsfelt og prosjektvelger).
-  - `projectId` på utkastssammendraget (`FikenInvoiceDraftSummary`) er ikke bekreftet mot ekte svar fra `GET /invoices/drafts`. Gjelder duplikatsjekken når et prosjekt er valgt. Må sjekkes mot Fiken på Windows-maskinen.
-  - Det er ikke bekreftet at Fiken godtar 0 kr-linjer i et fakturautkast (grupper med både betalende og 0 kr-deltakere sender 0 kr-linjen med).
+  - *Bekreftet mot testforetaket (14.12.2026):* `GET /invoices/drafts` returnerer et flatt `projectId` på utkastet, slik `FikenInvoiceDraftSummary` og den falske klienten antar. Fiken godtar også en linje med `unitPrice: 0` i et fakturautkast og beholder den.
 - **Kjøretid (steg 5), målt lokalt med 35 tester:**
   - Før: 19 s totalt (3 kjøringer), én app og én nettleser delt av alle klasser, testene etter hverandre. Oppstart av app og Chromium er under 2 s; resten er testene, 0,5 s i snitt og 1,1 s for den tregeste (sum av testtidene 19,2 s). Det er nesten bare sidelasting og Blazor-krets per test, og det finnes ingen faste ventetider (bare en 50 ms-polling i ventingen på kretsen). I CI tok steget «Kjør ende-til-ende-tester» 25 s av jobbens ca. 1 min 30 s. Resten er restore (15 s), bygg (14 s), `setup-dotnet` (8 s) og første Playwright-installasjon med `--with-deps` (30 s, bare uten cache).
   - Endret: hver testklasse har nå egen fixture (`IClassFixture` i `E2ETestBase`) med egen app, datamappe og nettleser, og klassene kjører parallelt (`xunit.runner.json`, `maxParallelThreads` 3). Testene i én klasse kjører fortsatt etter hverandre, og all tilstand (falsk Fiken, `FikenDataCache`, datamappe) hører til appen i klassen, så ingenting deles. I CI mellomlagres også NuGet-pakkene.

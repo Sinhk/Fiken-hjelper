@@ -148,6 +148,8 @@ public sealed class FikenHjelperAppFactory : WebApplicationFactory<Program>
         builder.UseSetting("Fiken:ClientId", "");
         builder.UseSetting("Fiken:ClientSecret", "");
         builder.UseSetting("MinSpeiding:BaseUrl", "http://127.0.0.1:9/blokkert");
+        // Foretakssperren (#59) skal tillate det falske foretaket, uansett hva user-secrets på maskinen sier.
+        builder.UseSetting("Fiken:AllowedCompanySlugs", FakeFikenClient.DefaultSlug);
 
         builder.ConfigureLogging(logging => logging.AddProvider(new ErrorCollectingLoggerProvider(_serverErrors)));
 
