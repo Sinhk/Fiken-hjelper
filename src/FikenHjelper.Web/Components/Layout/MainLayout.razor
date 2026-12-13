@@ -1,4 +1,11 @@
 ﻿@inherits LayoutComponentBase
+@inject NavigationManager Navigation
+
+@* AssignedRenderMode er null på statiske ruter (/Error), og der kan ikke providerne brukes. *@
+@if (AssignedRenderMode is not null)
+{
+    <MudRootProviders />
+}
 
 <div class="page">
     <aside class="sidebar">
@@ -13,13 +20,23 @@
         <article class="content">
             <ErrorBoundary @ref="errorBoundary">
                 <ChildContent>
+                    @if (AssignedRenderMode is not null)
+                    {
+                        <MudOverlayProviders />
+                    }
                     @Body
                 </ChildContent>
                 <ErrorContent>
                     <div class="fh-alert fh-alert-danger" role="alert">
-                        <strong>Noe gikk galt i visningen.</strong>
-                        <p>Prøv å laste delen på nytt, eller gå til Innstillinger for å kontrollere tilkoblingen.</p>
-                        <button type="button" class="btn btn-primary btn-sm" @onclick="RecoverError">Prøv igjen</button>
+                        <strong>Noe gikk galt på denne siden.</strong>
+                        <p class="mb-2">
+                            Endringer du ikke hadde lagret, kan være borte. Prøv igjen, eller last inn siden på nytt.
+                            Hvis feilen gjentar seg, sjekk tilkoblingen til Fiken under <a href="innstillinger">Innstillinger</a>.
+                        </p>
+                        <div class="fh-actions">
+                            <button type="button" class="btn btn-primary btn-sm" @onclick="RecoverError">Prøv igjen</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Reload">Last inn siden på nytt</button>
+                        </div>
                     </div>
                 </ErrorContent>
             </ErrorBoundary>
@@ -45,4 +62,6 @@
     {
         errorBoundary?.Recover();
     }
+
+    private void Reload() => Navigation.Refresh(forceReload: true);
 }

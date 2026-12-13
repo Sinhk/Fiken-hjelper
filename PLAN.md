@@ -25,7 +25,7 @@ FikenHjelper.slnx
 ### UI og komponentbibliotek
 - For Fase 1 ble det laget en enkel egen `SearchableSelect`-komponent uten ekstra pakkeavhengigheter for å komme raskt i mål.
 - **Valgt bibliotek: MudBlazor (MIT).** Vurdert mot Radzen.Blazor og Microsoft Fluent UI Blazor. MudBlazor ble valgt for bredde, dokumentasjon og ren C#-API (`MudDataGrid`, `MudSelect`/`MudAutocomplete`, dialoger, snackbar, tema).
-  - Appen bruker global Interactive Server (`@rendermode` på `<Routes />` og `<HeadOutlet />` i `App.razor`; `/Error` er unntatt med `[ExcludeFromInteractiveRouting]`). MudBlazor-providerne ligger i `Components/Shared/MudProviders.razor` og legges øverst i hver side som bruker MudBlazor.
+  - Appen bruker global Interactive Server (`@rendermode` på `<Routes />` og `<HeadOutlet />` i `App.razor`; `/Error` er unntatt med `[ExcludeFromInteractiveRouting]`). MudBlazor-providerne ligger i `Components/Shared/MudRootProviders.razor` og `MudOverlayProviders.razor` og legges inn én gang i `MainLayout`, bare for interaktive ruter.
   - Temaet bruker appens grønne farger. Bootstrap finnes fortsatt for eldre sider.
   - Fase 3-sidene er bygget med MudBlazor. `SearchableSelect` og håndskrevne tabeller i Fase 1 kan byttes ut gradvis.
 - Grafer er ikke prioritert nå. Til årsmøtet lages presentasjonen fortsatt i Word/Google Docs, så eksporten må gi tall som er enkle å lime inn der.

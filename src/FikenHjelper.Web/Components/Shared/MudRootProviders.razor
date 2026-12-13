@@ -1,8 +1,6 @@
-@* MudBlazor-providere. Legges øverst i hver side som bruker MudBlazor
-   (layouten har ingen providere). *@
-<MudThemeProvider Theme="Theme" />
-<MudPopoverProvider />
-<MudDialogProvider />
+@* Tema og snackbar fra MudBlazor. Ligger én gang i MainLayout, utenfor feilgrensen, og bare for
+   interaktive ruter. Sider skal ikke ha egne providere. *@
+<MudThemeProvider Theme="Theme" DefaultScrollbar="true" />
 <MudSnackbarProvider />
 
 @code {
@@ -27,7 +25,11 @@
         {
             Default = new DefaultTypography
             {
-                FontFamily = ["system-ui", "-apple-system", "Segoe UI", "Roboto", "Helvetica", "Arial", "sans-serif"]
+                FontFamily = ["system-ui", "-apple-system", "Segoe UI", "Roboto", "Helvetica", "Arial", "sans-serif"],
+                // 16 px på body på alle sider, med samme linjehøyde og tegnavstand som uten MudBlazor.
+                FontSize = "1rem",
+                LineHeight = "normal",
+                LetterSpacing = "normal"
             },
             // Vanlig skrift på knapper (ikke VERSALER), i samme størrelse som Bootstrap-knappene.
             Button = new ButtonTypography

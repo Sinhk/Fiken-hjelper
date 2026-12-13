@@ -49,8 +49,7 @@ public partial class GrantEdit
 
     private static readonly Dictionary<string, object> downloadAttributes = new()
     {
-        ["download"] = "",
-        ["data-enhance-nav"] = "false"
+        ["download"] = ""
     };
 
     private ClipboardCopier? clipboard;

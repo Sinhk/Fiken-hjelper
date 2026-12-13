@@ -18,7 +18,8 @@ Det gjør at ruteren kjører interaktivt, og da fanger `NavigationLock` også le
 ## Adding new components
 - Create new `.razor` files in `Components/Pages/` for routable pages or `Components/` for shared components.
 - Nye sider blir interaktive automatisk. Bruk `[ExcludeFromInteractiveRouting]` bare når siden må være statisk.
-- Hver side som bruker MudBlazor har `<MudProviders />` øverst (layouten har ingen).
+- MudBlazor-providerne ligger én gang i `MainLayout`, bare for interaktive ruter (`Components/Shared/MudRootProviders.razor` og `MudOverlayProviders.razor`). Sider skal ikke ha egne providere, fordi duplikater kaster unntak.
+- Feilgrensen ligger i `MainLayout`. Sider skal ikke pakkes inn i en egen.
 
 ## Datatilgang
 - Komponenter kan injisere tjenester direkte (filsystem, serveravhengige API-er). Det trengs ikke noe HTTP-API-lag.
@@ -33,3 +34,4 @@ Det gjør at ruteren kjører interaktivt, og da fanger `NavigationLock` også le
 - Ikke sett `@rendermode` på enkeltsider. Rendermodus settes globalt i `App.razor`.
 - Ikke injiser `HttpContext` i interaktive komponenter. Den er ikke tilgjengelig mens kretsen lever.
 - Ikke fjern `@rendermode` fra `<Routes>` og `<HeadOutlet>` i `App.razor`, ellers slutter `NavigationLock` å virke for interne lenker.
+- Ikke slå på automatisk pause av kretsen (AutoPause / `RequestCircuitPauseAsync`), fordi ulagret skjematilstand går tapt.
