@@ -1,8 +1,10 @@
 @using System.Globalization
+@implements IDisposable
 
 @* Fordeler ett Fiken-prosjekt på én eller flere budsjettposter med prosentandeler som summerer til 100. *@
 <MudDialog>
     <DialogContent>
+        <CascadingValue Value="inputErrors" IsFixed>
         <MudStack Spacing="2">
             <MudText Typo="Typo.body2">
                 Velg postene prosjektet hører til. Ved flere poster deles prosjektets resultat etter andelene, som må bli 100 % til sammen.
@@ -39,7 +41,7 @@
                                 @if (rows.Count > 1)
                                 {
                                     <td>
-                                        <DecimalField @bind-Value="r.Share" Min="0" Max="100" RangeMessage="Andelen må være mellom 0 og 100 %."
+                                        <DecimalField @key="(r, splitVersion)" @bind-Value="r.Share" Min="0" Max="100" RangeMessage="Andelen må være mellom 0 og 100 %."
                                                       Margin="Margin.Dense" Class="fh-num-input"
                                                       Immediate OnKeyDown="HandleKeyDown"
                                                       aria-label="@($"Andel for {r.Line.Name}")" />
@@ -92,6 +94,7 @@
                 <MudAlert Severity="Severity.Warning" Dense>@problem</MudAlert>
             }
         </MudStack>
+        </CascadingValue>
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => MudDialog.Cancel()">Avbryt</MudButton>
@@ -110,7 +113,11 @@
     /// <summary>Prosjektets regnskap i året, eller null når det ikke er hentet.</summary>
     [Parameter] public decimal? Amount { get; set; }
 
+    private readonly InputErrorTracker inputErrors = new();
     private List<SplitRow> rows = [];
+
+    // Økes når verdiene settes utenfra («Fordel likt»), så feltene nullstiller ugyldig tekst og feilmelding.
+    private int splitVersion;
 
     /// <summary>Én post i fordelingen. Resultatet fra dialogen er en liste av disse.</summary>
     public sealed class SplitRow(BudgetLine line, decimal? share)
@@ -121,10 +128,15 @@
 
     protected override void OnInitialized()
     {
+        inputErrors.Changed += OnInputErrorsChanged;
         // Poster med manuelt regnskapstall bruker ikke Fiken-tall og er ikke med i fordelingen.
         var linked = Year.Lines.Where(l => !l.ManualActual.HasValue && l.ProjectIds.Contains(Project.ProjectId)).ToList();
         rows = linked.Select(l => new SplitRow(l, linked.Count > 1 ? l.ShareOf(Project.ProjectId) : 100m)).ToList();
     }
+
+    private void OnInputErrorsChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => inputErrors.Changed -= OnInputErrorsChanged;
 
     private List<BudgetLine> AvailableLines =>
         Year.Lines.Where(l => !l.ManualActual.HasValue && rows.All(r => !ReferenceEquals(r.Line, l))).ToList();
@@ -133,7 +145,8 @@
 
     private string? ShareProblem => ProjectSplits.DescribeShareProblem(rows.Select(r => r.Share).ToList());
 
-    private bool IsValid => ShareProblem is null;
+    // Ugyldig tekst i et felt (f.eks. «abc» eller 150) beholder forrige gyldige verdi i modellen, så den må blokkere i tillegg.
+    private bool IsValid => ShareProblem is null && !inputErrors.HasErrors;
 
     private void AddLine(BudgetLine? line)
     {
@@ -149,6 +162,7 @@
 
     private void SplitEvenly()
     {
+        splitVersion++;
         var each = Math.Round(100m / rows.Count, 2);
         foreach (var row in rows)
         {

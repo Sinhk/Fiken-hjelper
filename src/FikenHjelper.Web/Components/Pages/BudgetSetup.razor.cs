@@ -33,6 +33,7 @@ public sealed partial class BudgetSetup : ComponentBase, IDisposable
     // Økes hver gang ulagrede endringer forkastes og budsjettet lastes på nytt fra filen. «Angre» som ble
     // tilbudt før det, avvises, så en slettet post ikke settes inn igjen i et budsjett der den finnes fra før.
     private int discardGeneration;
+    private readonly List<Snackbar> undoSnackbars = [];
     private bool isSaving;
     private bool isConfirming;
     private bool storeUnavailable;
@@ -232,6 +233,15 @@ public sealed partial class BudgetSetup : ComponentBase, IDisposable
 
     public void Dispose()
     {
+        // Snackbaren er delt av hele kretsen. Angre-meldinger som hører til denne siden, må bort når man forlater den,
+        // ellers vises de på neste side og «Angre» rører en side som er avhendet.
+        discardGeneration++;
+        foreach (var snackbar in undoSnackbars)
+        {
+            Snackbar.Remove(snackbar);
+        }
+
+        undoSnackbars.Clear();
         disposeCts.Cancel();
         disposeCts.Dispose();
     }
@@ -332,7 +342,7 @@ public sealed partial class BudgetSetup : ComponentBase, IDisposable
     /// </summary>
     private void AddUndoSnackbar(string message, Func<string?> undo)
     {
-        Snackbar.Add(message, Severity.Info, config =>
+        var added = Snackbar.Add(message, Severity.Info, config =>
         {
             config.Action = "Angre";
             config.ActionVariant = Variant.Filled;
@@ -351,6 +361,10 @@ public sealed partial class BudgetSetup : ComponentBase, IDisposable
                 return InvokeAsync(StateHasChanged);
             };
         });
+        if (added is not null)
+        {
+            undoSnackbars.Add(added);
+        }
     }
 
     private void Move(BudgetLine line, int delta)

@@ -1,6 +1,6 @@
 @* Fanger uventede feil i en interaktiv side, så resten av appen (meny og andre sider) fortsatt virker.
-   Layouten (MainLayout) er statisk og kan ikke fange feil som oppstår i interaktive sider, så hver side
-   pakker innholdet i denne. Bruker bare vanlig HTML, slik at den virker selv om feilen kom fra MudBlazor. *@
+   Hver side pakker innholdet i denne, så en feil på én side ikke tar med seg menyen og de andre sidene
+   (MainLayout har sin egen ErrorBoundary som siste skanse). Bruker bare vanlig HTML, slik at den virker selv om feilen kom fra MudBlazor. *@
 <ErrorBoundary @ref="boundary">
     <ChildContent>
         @ChildContent
@@ -14,7 +14,7 @@
             </p>
             <div class="fh-actions">
                 <button type="button" class="btn btn-primary btn-sm" @onclick="Recover">Prøv igjen</button>
-                <a class="btn btn-outline-secondary btn-sm" href="." data-enhance-nav="false">Last inn siden på nytt</a>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Reload">Last inn siden på nytt</button>
             </div>
         </div>
     </ErrorContent>
@@ -23,7 +23,11 @@
 @code {
     private ErrorBoundary? boundary;
 
+    [Inject] private NavigationManager Navigation { get; set; } = default!;
+
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
     private void Recover() => boundary?.Recover();
+
+    private void Reload() => Navigation.Refresh(forceReload: true);
 }

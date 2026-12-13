@@ -3,29 +3,33 @@
 | Setting | Value |
 |---------|-------|
 | **Interactivity Mode** | Server |
-| **Interactivity Scope** | Per-page |
+| **Interactivity Scope** | Global |
 
 ## Rendering configuration
-This project uses per-page Interactive Server with prerendering.
-Created with `dotnet new blazor -int Server`.
+Appen bruker global Interactive Server med prerendering. `App.razor` setter `@rendermode="PageRenderMode"` på `<Routes />` og
+`<HeadOutlet />`, der `PageRenderMode` er `HttpContext.AcceptsInteractiveRouting() ? InteractiveServer : null`.
+Det gjør at ruteren kjører interaktivt, og da fanger `NavigationLock` også lenker i appen, menyen og Tilbake-knappen
+(med statisk ruter går disse via forbedret navigasjon og når aldri `OnBeforeInternalNavigation`).
 
-Pages are static SSR by default. Only components that explicitly add `@rendermode InteractiveServer` become interactive.
+- Alle sider er interaktive og skal ikke ha egen `@rendermode`.
+- Sider som må være statisk SSR (bruker `HttpContext`, skjemaer med `[SupplyParameterFromForm]` e.l.) merkes `@attribute [ExcludeFromInteractiveRouting]`. Nå gjelder det bare `Error.razor`.
+- Minimal-API-endepunktene (`/fiken/oauth/*`, `/budsjett/eksport`, `/tilskudd/eksport`) ligger utenfor Razor-rutene. Lenker til filnedlasting har `download`-attributt, og OAuth-innloggingen startes med `NavigateTo(..., forceLoad: true)`.
 
 ## Adding new components
 - Create new `.razor` files in `Components/Pages/` for routable pages or `Components/` for shared components.
-- New pages are static SSR by default. Only add `@rendermode InteractiveServer` to components that need client-side behavior (live search, real-time updates, complex form interactions).
-- Static pages can use standard HTML forms with `[SupplyParameterFromForm]` — no interactivity needed.
+- Nye sider blir interaktive automatisk. Bruk `[ExcludeFromInteractiveRouting]` bare når siden må være statisk.
+- Hver side som bruker MudBlazor har `<MudProviders />` øverst (layouten har ingen).
 
-## Data access
-- Components can inject services directly — EF Core DbContext, file system, server-only APIs. No HTTP API layer needed.
+## Datatilgang
+- Komponenter kan injisere tjenester direkte (filsystem, serveravhengige API-er). Det trengs ikke noe HTTP-API-lag.
 
-## Environment constraints
-- Interactive components run on the server via SignalR. `HttpContext` is available in static components but NOT in interactive components during the SignalR circuit lifetime.
-- Static pages can access `HttpContext` via `[CascadingParameter]`.
-- Browser APIs are not directly available — use `IJSRuntime` interop in interactive components.
+## Miljø og begrensninger
+- Interaktive komponenter kjører på serveren via SignalR. `HttpContext` er tilgjengelig i statiske komponenter og under prerendering, men ikke i interaktive komponenter mens kretsen lever.
+- Bare `App.razor` og sider med `[ExcludeFromInteractiveRouting]` kan stole på `HttpContext` via `[CascadingParameter]`.
+- Nettleser-API-er er ikke direkte tilgjengelige. Bruk `IJSRuntime` i interaktive komponenter.
+- `ISnackbar` er delt av hele kretsen og overlever sidebytter. Meldinger med handling (f.eks. «Angre») må fjernes i `Dispose()`.
 
-## Don'ts
-- Don't add `@rendermode InteractiveServer` to every page — keep read-only content static for performance and lower server memory.
-- Don't add `@rendermode` to Identity/Account pages if auth is configured — they must stay static SSR.
-- Don't inject `HttpContext` in interactive components — it's not available during SignalR circuit lifetime.
-- Don't set `@rendermode` on `<Routes>` in `App.razor` — that makes it global. Per-page mode means individual components opt in.
+## Ikke gjør dette
+- Ikke sett `@rendermode` på enkeltsider. Rendermodus settes globalt i `App.razor`.
+- Ikke injiser `HttpContext` i interaktive komponenter. Den er ikke tilgjengelig mens kretsen lever.
+- Ikke fjern `@rendermode` fra `<Routes>` og `<HeadOutlet>` i `App.razor`, ellers slutter `NavigationLock` å virke for interne lenker.
