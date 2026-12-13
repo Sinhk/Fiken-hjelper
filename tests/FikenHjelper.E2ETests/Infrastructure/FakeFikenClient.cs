@@ -190,8 +190,8 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
             var gross = request.Lines.Sum(l => LineOre(l.UnitPrice, l.Quantity) + (long)Math.Round(LineOre(l.UnitPrice, l.Quantity) * VatRate(l.VatType), MidpointRounding.AwayFromZero));
             var customer = Customers.FirstOrDefault(c => c.ContactId == request.CustomerId);
             // Duplikatsjekken i appen bruker kunde, prosjekt og fakturatekst, så de tas med her. Merk: ProjectId her
-            // speiler appens modell (FikenInvoiceDraftSummary.ProjectId, flatt «projectId»). Det er ikke bekreftet
-            // mot et ekte svar fra GET /invoices/drafts, så ekte Fiken kan oppføre seg annerledes.
+            // speiler appens modell (FikenInvoiceDraftSummary.ProjectId, flatt «projectId»), som er bekreftet mot
+            // GET /invoices/drafts i testforetaket.
             InvoiceDrafts.Add(new FikenInvoiceDraftSummary(
                 id, request.Uuid, request.Type, request.IssueDate, request.DaysUntilDueDate, request.InvoiceText,
                 request.OrderReference, net, gross, request.ProjectId, customer is null ? [] : [customer]));
