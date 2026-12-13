@@ -34,6 +34,11 @@ public interface IFikenClient
         string companySlug,
         CancellationToken ct = default);
 
+    Task<FikenInvoiceDraftSummary> GetInvoiceDraftAsync(
+        string companySlug,
+        long draftId,
+        CancellationToken ct = default);
+
     Task<CreatedResourceResult> CreateInvoiceDraftAsync(
         string companySlug,
         FikenInvoiceDraftRequest request,
@@ -44,6 +49,22 @@ public interface IFikenClient
         string companySlug,
         DateOnly from,
         DateOnly to,
+        CancellationToken ct = default);
+
+    /// <summary>Henter kundefakturaer med valgfrie filtre (<c>GET /invoices</c>).</summary>
+    Task<IReadOnlyList<FikenInvoice>> GetInvoicesAsync(
+        string companySlug,
+        long? customerId = null,
+        DateOnly? issueDateFrom = null,
+        DateOnly? issueDateTo = null,
+        bool? settled = null,
+        string? orderReference = null,
+        CancellationToken ct = default);
+
+    /// <summary>Henter én kundefaktura med alle varelinjer (<c>GET /invoices/{invoiceId}</c>).</summary>
+    Task<FikenInvoice> GetInvoiceAsync(
+        string companySlug,
+        long invoiceId,
         CancellationToken ct = default);
 
     /// <summary>Henter kundefakturaer som ikke er fullt betalt (<c>GET /invoices?settled=false</c>).</summary>

@@ -99,6 +99,127 @@ public sealed class FikenClientTests
     }
 
     [Fact]
+    public async Task GetInvoicesAsync_SendsFiltersAndDeserializesLines()
+    {
+        string? capturedPathAndQuery = null;
+        var handler = new StubHttpHandler((req, _) =>
+        {
+            capturedPathAndQuery = req.RequestUri!.PathAndQuery;
+            const string body = """
+                [
+                  {
+                    "invoiceId": 501,
+                    "invoiceNumber": 1042,
+                    "issueDate": "2026-08-15",
+                    "dueDate": "2026-08-29",
+                    "net": 140000,
+                    "vat": 0,
+                    "gross": 140000,
+                    "netInNok": 140000,
+                    "vatInNok": 0,
+                    "grossInNok": 140000,
+                    "currency": "NOK",
+                    "invoiceText": "Etterfakturering Kryss og Tvers 2026",
+                    "orderReference": "KT26-100",
+                    "kid": "1042001",
+                    "customer": { "contactId": 50, "name": "Nordfjord speidergruppe", "customer": true, "supplier": false, "inactive": false },
+                    "project": { "projectId": 9, "number": "9", "name": "Kryss og Tvers 2026" },
+                    "lines": [
+                      {
+                        "description": "Deltakeravgift leder",
+                        "comment": "2 deltakere",
+                        "quantity": 2,
+                        "unitPrice": 70000,
+                        "net": 140000,
+                        "vat": 0,
+                        "gross": 140000,
+                        "incomeAccount": "3907",
+                        "vatType": "OUTSIDE"
+                      }
+                    ]
+                  }
+                ]
+                """;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri(FikenClient.DefaultBaseAddress) };
+        var store = new LocalConfigStore(
+            new AppSettingsDefaults(FikenApiToken: "test-token-123"),
+            Path.Combine(Path.GetTempPath(), "fh-test-" + Guid.NewGuid().ToString("N")));
+
+        var client = new FikenClient(http, store);
+        var invoices = await client.GetInvoicesAsync(
+            "romsdal-krets",
+            customerId: 50,
+            issueDateFrom: new DateOnly(2026, 8, 1),
+            issueDateTo: new DateOnly(2026, 8, 31),
+            settled: false,
+            orderReference: "KT26-100",
+            ct: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(capturedPathAndQuery);
+        Assert.Contains("customerId=50", capturedPathAndQuery);
+        Assert.Contains("issueDateGe=2026-08-01", capturedPathAndQuery);
+        Assert.Contains("issueDateLe=2026-08-31", capturedPathAndQuery);
+        Assert.Contains("settled=false", capturedPathAndQuery);
+        Assert.Contains("orderReference=KT26-100", capturedPathAndQuery);
+
+        var inv = Assert.Single(invoices);
+        Assert.Equal(501, inv.InvoiceId);
+        Assert.Equal(1042, inv.InvoiceNumber);
+        Assert.Equal("Etterfakturering Kryss og Tvers 2026", inv.InvoiceText);
+        var line = Assert.Single(inv.Lines!);
+        Assert.Equal("Deltakeravgift leder", line.Description);
+        Assert.Equal(2m, line.Quantity);
+        Assert.Equal(70000, line.UnitPrice);
+        Assert.Equal("3907", line.IncomeAccount);
+        Assert.Equal("OUTSIDE", line.VatType);
+    }
+
+    [Fact]
+    public async Task GetInvoiceAsync_And_GetInvoiceDraftAsync_FetchSingleResourcesAndValidateIds()
+    {
+        var seenPaths = new List<string>();
+        var handler = new StubHttpHandler((req, _) =>
+        {
+            seenPaths.Add(req.RequestUri!.AbsolutePath);
+            var body = req.RequestUri.AbsolutePath.Contains("/drafts/", StringComparison.Ordinal)
+                ? """{"draftId":88,"type":"invoice","issueDate":"2026-08-20","daysUntilDueDate":14,"lines":[{"description":"Kurs","quantity":1,"unitPrice":50000,"incomeAccount":"3920","vatType":"OUTSIDE"}]}"""
+                : """{"invoiceId":501,"invoiceNumber":1042,"issueDate":"2026-08-15","dueDate":"2026-08-29","gross":50000,"lines":[{"description":"Kurs","quantity":1,"unitPrice":50000,"net":50000,"vat":0,"gross":50000,"incomeAccount":"3920","vatType":"OUTSIDE"}]}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri(FikenClient.DefaultBaseAddress) };
+        var store = new LocalConfigStore(
+            new AppSettingsDefaults(FikenApiToken: "test-token-123"),
+            Path.Combine(Path.GetTempPath(), "fh-test-" + Guid.NewGuid().ToString("N")));
+
+        var client = new FikenClient(http, store);
+        var ct = TestContext.Current.CancellationToken;
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.GetInvoiceAsync("romsdal-krets", 0, ct));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.GetInvoiceDraftAsync("romsdal-krets", -1, ct));
+
+        var invoice = await client.GetInvoiceAsync("romsdal-krets", 501, ct);
+        Assert.Equal(1042, invoice.InvoiceNumber);
+        Assert.Single(invoice.Lines!);
+
+        var draft = await client.GetInvoiceDraftAsync("romsdal-krets", 88, ct);
+        Assert.Equal(88, draft.DraftId);
+        Assert.Single(draft.Lines!);
+
+        Assert.Contains("/api/v2/companies/romsdal-krets/invoices/501", seenPaths);
+        Assert.Contains("/api/v2/companies/romsdal-krets/invoices/drafts/88", seenPaths);
+    }
+
+    [Fact]
     public async Task FikenRateLimitHandler_SerializesConcurrentRequestsAndRetries429()
     {
         var activeCount = 0;

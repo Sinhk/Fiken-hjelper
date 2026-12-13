@@ -75,6 +75,24 @@ public sealed record FikenInvoiceDraftRequest(
     [property: JsonPropertyName("projectId")] long? ProjectId,
     [property: JsonPropertyName("uuid")] string? Uuid = null);
 
+public sealed record FikenInvoiceLine(
+    [property: JsonPropertyName("description")] string? Description = null,
+    [property: JsonPropertyName("comment")] string? Comment = null,
+    [property: JsonPropertyName("quantity")] decimal? Quantity = null,
+    [property: JsonPropertyName("unitPrice")] long? UnitPrice = null,
+    [property: JsonPropertyName("net")] long? Net = null,
+    [property: JsonPropertyName("vat")] long? Vat = null,
+    [property: JsonPropertyName("gross")] long? Gross = null,
+    [property: JsonPropertyName("netInNok")] long? NetInNok = null,
+    [property: JsonPropertyName("vatInNok")] long? VatInNok = null,
+    [property: JsonPropertyName("grossInNok")] long? GrossInNok = null,
+    [property: JsonPropertyName("incomeAccount")] string? IncomeAccount = null,
+    [property: JsonPropertyName("vatType")] string? VatType = null,
+    [property: JsonPropertyName("vatInPercent")] decimal? VatInPercent = null,
+    [property: JsonPropertyName("discount")] decimal? Discount = null,
+    [property: JsonPropertyName("productId")] long? ProductId = null,
+    [property: JsonPropertyName("productName")] string? ProductName = null);
+
 public sealed record FikenInvoiceDraftSummary(
     [property: JsonPropertyName("draftId")] long DraftId,
     [property: JsonPropertyName("uuid")] string? Uuid,
@@ -86,7 +104,13 @@ public sealed record FikenInvoiceDraftSummary(
     [property: JsonPropertyName("net")] long? Net,
     [property: JsonPropertyName("gross")] long? Gross,
     [property: JsonPropertyName("projectId")] long? ProjectId,
-    [property: JsonPropertyName("customers")] IReadOnlyList<FikenContact>? Customers);
+    [property: JsonPropertyName("customers")] IReadOnlyList<FikenContact>? Customers,
+    [property: JsonPropertyName("yourReference")] string? YourReference = null,
+    [property: JsonPropertyName("ourReference")] string? OurReference = null,
+    [property: JsonPropertyName("currency")] string? Currency = null,
+    [property: JsonPropertyName("bankAccountNumber")] string? BankAccountNumber = null,
+    [property: JsonPropertyName("lines")] IReadOnlyList<FikenInvoiceLine>? Lines = null,
+    [property: JsonPropertyName("project")] FikenProjectRef? Project = null);
 
 public sealed record FikenJournalEntryLine(
     [property: JsonPropertyName("amount")] long Amount,
@@ -128,6 +152,17 @@ public sealed record FikenInvoice(
     [property: JsonPropertyName("sale")] FikenSale? Sale,
     [property: JsonPropertyName("project")]
     [property: JsonConverter(typeof(FikenProjectRefListConverter))]
-    IReadOnlyList<FikenProjectRef>? Projects);
+    IReadOnlyList<FikenProjectRef>? Projects,
+    [property: JsonPropertyName("net")] long? Net = null,
+    [property: JsonPropertyName("vat")] long? Vat = null,
+    [property: JsonPropertyName("netInNok")] long? NetInNok = null,
+    [property: JsonPropertyName("vatInNok")] long? VatInNok = null,
+    [property: JsonPropertyName("currency")] string? Currency = null,
+    [property: JsonPropertyName("invoiceText")] string? InvoiceText = null,
+    [property: JsonPropertyName("yourReference")] string? YourReference = null,
+    [property: JsonPropertyName("ourReference")] string? OurReference = null,
+    [property: JsonPropertyName("bankAccountNumber")] string? BankAccountNumber = null,
+    [property: JsonPropertyName("invoiceDraftUuid")] string? InvoiceDraftUuid = null,
+    [property: JsonPropertyName("lines")] IReadOnlyList<FikenInvoiceLine>? Lines = null);
 
 public sealed record CreatedResourceResult(long? Id, Uri? Location);

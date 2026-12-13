@@ -2,6 +2,7 @@ using FikenHjelper.Core.Budgeting;
 using FikenHjelper.Core.Config;
 using FikenHjelper.Core.Fiken;
 using FikenHjelper.Core.Grants;
+using FikenHjelper.Core.Invoicing;
 using FikenHjelper.Core.Purchasing;
 using FikenHjelper.Mcp.Safety;
 using FikenHjelper.Mcp.Services;
@@ -27,6 +28,9 @@ public sealed class McpSettings
 
     /// <summary>MVA-type på kjøpsutkastlinjer. Kretsen er ikke MVA-registrert, så bare NONE (netto = brutto) støttes.</summary>
     public string PurchaseVatType => PurchaseDraftValidator.DefaultVatType;
+
+    /// <summary>MVA-type på salgsfakturautkastlinjer. Kretsen er ikke MVA-registrert, så bare OUTSIDE støttes.</summary>
+    public string InvoiceVatType => InvoiceDraftValidator.DefaultVatType;
 
     /// <summary>
     /// Valgfri liste med tillatte mapper for lokal filopplasting til kjøpsutkast (skilt med <see cref="Path.PathSeparator"/>).
@@ -110,6 +114,7 @@ public static class McpServiceRegistration
         services.AddScoped<WriteGuard>();
         services.AddSingleton<LocalAttachmentGuard>();
         services.AddSingleton<PendingDraftStore>();
+        services.AddSingleton<PendingInvoiceDraftStore>();
         services.AddScoped<FikenLookups>();
 
         return services;

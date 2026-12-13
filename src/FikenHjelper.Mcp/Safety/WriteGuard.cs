@@ -17,10 +17,10 @@ public sealed class ConfirmationForm
 
 /// <summary>
 /// Skrivevern:
-/// 1. Kjøpsutkast kan bare opprettes i testforetak, eller i foretak brukeren eksplisitt har tillatt med
+/// 1. Kjøps- og salgsfakturautkast kan bare opprettes i testforetak, eller i foretak brukeren eksplisitt har tillatt med
 ///    <c>Mcp__AllowDraftsForCompany</c>. Standard for kretsens ekte regnskap er derfor kun lesing.
 /// 2. Hvis klienten støtter elicitation, må brukeren bekrefte i en dialog fra serveren (ikke via modellen),
-///    så innhold i bilag ikke kan lure modellen til å opprette utkast. I ekte foretak kreves dette, med mindre
+///    så innhold i bilag eller kundedata ikke kan lure modellen til å opprette utkast. I ekte foretak kreves dette, med mindre
 ///    brukeren har valgt <c>Mcp__AllowDraftsWithoutElicitation=true</c> og stoler på klientens godkjenning av verktøykall.
 /// </summary>
 public sealed class WriteGuard(
@@ -45,17 +45,17 @@ public sealed class WriteGuard(
     {
         if (company.Found && company.IsTestCompany)
         {
-            return new WriteDecision(true, "Testforetak: kjøpsutkast kan opprettes.");
+            return new WriteDecision(true, "Testforetak: kjøps- og salgsfakturautkast kan opprettes.");
         }
 
         if (allowList.Contains(company.Slug))
         {
-            return new WriteDecision(true, $"Foretaket {company.Slug} er tillatt i Mcp__AllowDraftsForCompany: kjøpsutkast kan opprettes.");
+            return new WriteDecision(true, $"Foretaket {company.Slug} er tillatt i Mcp__AllowDraftsForCompany: kjøps- og salgsfakturautkast kan opprettes.");
         }
 
         return new WriteDecision(
             false,
-            $"Kun lesing: «{company.Name ?? company.Slug}» er ikke et testforetak. For å tillate kjøpsutkast her må brukeren selv sette " +
+            $"Kun lesing: «{company.Name ?? company.Slug}» er ikke et testforetak. For å tillate utkast her må brukeren selv sette " +
             $"miljøvariabelen Mcp__AllowDraftsForCompany={company.Slug} i MCP-klientens konfigurasjon og starte serveren på nytt.");
     }
 
@@ -95,7 +95,7 @@ public sealed class WriteGuard(
             {
                 if (IsAntigravityClient(server))
                 {
-                    logger?.LogInformation("antigravity-client bekreftet kjøpsutkast via elicitation.");
+                    logger?.LogInformation("antigravity-client bekreftet utkast via elicitation.");
                 }
 
                 return;
@@ -112,7 +112,7 @@ public sealed class WriteGuard(
             {
                 throw new McpException(
                     "Brukeren bekreftet ikke i dialogen. Ingenting er opprettet i Fiken. " +
-                    "Stopp og spør brukeren i chatten før du kjører preview_purchase_draft eller create_purchase_draft på nytt.");
+                    "Stopp og spør brukeren i chatten før du kjører forhåndsvisning eller opprettelse på nytt.");
             }
 
             logger?.LogWarning(

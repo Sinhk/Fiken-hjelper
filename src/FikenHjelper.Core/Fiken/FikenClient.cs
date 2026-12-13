@@ -118,6 +118,16 @@ public sealed partial class FikenClient : IFikenClient
         return await GetAllPagesAsync<FikenInvoiceDraftSummary>(path, auth, ct);
     }
 
+    public Task<FikenInvoiceDraftSummary> GetInvoiceDraftAsync(
+        string companySlug,
+        long draftId,
+        CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(draftId);
+        return GetSingleAsync<FikenInvoiceDraftSummary>($"{CompanyPath(companySlug)}/invoices/drafts/{draftId}", ct);
+    }
+
     public async Task<CreatedResourceResult> CreateInvoiceDraftAsync(
         string companySlug,
         FikenInvoiceDraftRequest request,
@@ -143,15 +153,62 @@ public sealed partial class FikenClient : IFikenClient
         return await GetAllPagesAsync<FikenJournalEntry>(path, auth, ct);
     }
 
-    public async Task<IReadOnlyList<FikenInvoice>> GetUnsettledInvoicesAsync(
+    public async Task<IReadOnlyList<FikenInvoice>> GetInvoicesAsync(
         string companySlug,
+        long? customerId = null,
+        DateOnly? issueDateFrom = null,
+        DateOnly? issueDateTo = null,
+        bool? settled = null,
+        string? orderReference = null,
         CancellationToken ct = default)
     {
         ValidateSlug(companySlug);
         var auth = await ResolveAuthAsync(null, ct);
-        var path = $"companies/{Uri.EscapeDataString(companySlug)}/invoices?settled=false";
+        var query = new List<string>();
+        if (customerId is { } cid)
+        {
+            query.Add($"customerId={cid}");
+        }
+
+        if (issueDateFrom is { } from)
+        {
+            query.Add($"issueDateGe={from:yyyy-MM-dd}");
+        }
+
+        if (issueDateTo is { } to)
+        {
+            query.Add($"issueDateLe={to:yyyy-MM-dd}");
+        }
+
+        if (settled is { } s)
+        {
+            query.Add($"settled={(s ? "true" : "false")}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(orderReference))
+        {
+            query.Add($"orderReference={Uri.EscapeDataString(orderReference.Trim())}");
+        }
+
+        var path = $"companies/{Uri.EscapeDataString(companySlug)}/invoices"
+                   + (query.Count > 0 ? "?" + string.Join('&', query) : "");
         return await GetAllPagesAsync<FikenInvoice>(path, auth, ct);
     }
+
+    public Task<FikenInvoice> GetInvoiceAsync(
+        string companySlug,
+        long invoiceId,
+        CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(invoiceId);
+        return GetSingleAsync<FikenInvoice>($"{CompanyPath(companySlug)}/invoices/{invoiceId}", ct);
+    }
+
+    public Task<IReadOnlyList<FikenInvoice>> GetUnsettledInvoicesAsync(
+        string companySlug,
+        CancellationToken ct = default) =>
+        GetInvoicesAsync(companySlug, settled: false, ct: ct);
 
     private async Task<AuthResolution> ResolveAuthAsync(string? overrideToken, CancellationToken ct)
     {

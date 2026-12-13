@@ -39,6 +39,7 @@ builder.Services
     .WithTools<ContextTools>(ToolSupport.JsonOptions)
     .WithTools<InboxTools>(ToolSupport.JsonOptions)
     .WithTools<PurchaseTools>(ToolSupport.JsonOptions)
+    .WithTools<InvoiceTools>(ToolSupport.JsonOptions)
     .WithTools<BudgetTools>(ToolSupport.JsonOptions)
     .WithTools<AnomalyTools>(ToolSupport.JsonOptions)
     .WithTools<LedgerTools>(ToolSupport.JsonOptions)
