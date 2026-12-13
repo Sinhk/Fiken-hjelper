@@ -43,7 +43,7 @@ public sealed class FikenCompanyGuardHandler(FikenCompanyAllowList allowList) : 
             throw new FikenApiException(
                 HttpStatusCode.Forbidden,
                 $"Foretaket «{slug}» er sperret på denne maskinen. Tillatte foretak: {string.Join(", ", allowList.Slugs)}. "
-                + "Velg et tillatt foretak i Innstillinger, eller endre Fiken:AllowedCompanySlugs.");
+                + "Velg et tillatt foretak i Innstillinger (eller i Mcp__CompanySlug for MCP-serveren), eller endre Fiken:AllowedCompanySlugs.");
         }
 
         return base.SendAsync(request, cancellationToken);

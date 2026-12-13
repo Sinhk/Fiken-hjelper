@@ -1,5 +1,9 @@
 using System.Net;
+using FikenHjelper.Core.Config;
 using FikenHjelper.Core.Fiken;
+using FikenHjelper.Mcp;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FikenHjelper.Tests;
 
@@ -69,5 +73,69 @@ public sealed class FikenCompanyGuardTests
 
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.False(new FikenCompanyAllowList(null).IsRestricted);
+    }
+}
+
+public sealed class FikenCompanyGuardRegistrationTests
+{
+    private const string Allowed = "testforetak-900001";
+    private const string Blocked = "ekte-foretak";
+
+    private static StubHttpHandler CreateStub(List<string> forwarded) => new((req, _) =>
+    {
+        forwarded.Add(req.RequestUri!.AbsolutePath);
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("[]", System.Text.Encoding.UTF8, "application/json")
+        });
+    });
+
+    private static async Task AssertGuardedAsync(IFikenClient client, List<string> forwarded)
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        await client.GetProjectsAsync(Allowed, ct: ct);
+        Assert.Single(forwarded);
+
+        var ex = await Assert.ThrowsAsync<FikenApiException>(() => client.GetProjectsAsync(Blocked, ct: ct));
+        Assert.Equal(HttpStatusCode.Forbidden, ex.StatusCode);
+        Assert.Single(forwarded);
+    }
+
+    [Fact]
+    public async Task WebRegistration_BlocksOtherCompanies()
+    {
+        var forwarded = new List<string>();
+        var services = new ServiceCollection();
+        var dataDir = Path.Combine(Path.GetTempPath(), "fh-guard-" + Guid.NewGuid().ToString("N"));
+        services.AddSingleton<ILocalConfigStore>(new LocalConfigStore(new AppSettingsDefaults(FikenApiToken: "test-token"), dataDir));
+        services.AddSingleton(new FikenCompanyAllowList(Allowed));
+        services.AddFikenApiClient().ConfigurePrimaryHttpMessageHandler(() => CreateStub(forwarded));
+
+        await using var sp = services.BuildServiceProvider();
+        await AssertGuardedAsync(sp.GetRequiredService<IFikenClient>(), forwarded);
+    }
+
+    [Fact]
+    public async Task McpRegistration_ReadsAllowListFromConfiguration()
+    {
+        var forwarded = new List<string>();
+        var dataDir = Path.Combine(Path.GetTempPath(), "fh-guard-" + Guid.NewGuid().ToString("N"));
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Fiken:ApiToken"] = "test-token",
+                ["Fiken:AllowedCompanySlugs"] = Allowed,
+                ["FikenHjelper:DataDirectory"] = dataDir
+            })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddFikenHjelperMcp(configuration);
+        services.AddHttpClient<FikenClient>().ConfigurePrimaryHttpMessageHandler(() => CreateStub(forwarded));
+
+        await using var sp = services.BuildServiceProvider();
+        await AssertGuardedAsync(sp.GetRequiredService<IFikenClient>(), forwarded);
     }
 }
