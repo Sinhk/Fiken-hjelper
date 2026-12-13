@@ -189,7 +189,9 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
             var net = request.Lines.Sum(l => LineOre(l.UnitPrice, l.Quantity));
             var gross = request.Lines.Sum(l => LineOre(l.UnitPrice, l.Quantity) + (long)Math.Round(LineOre(l.UnitPrice, l.Quantity) * VatRate(l.VatType), MidpointRounding.AwayFromZero));
             var customer = Customers.FirstOrDefault(c => c.ContactId == request.CustomerId);
-            // Duplikatsjekken i appen bruker kunde, prosjekt og fakturatekst, så de tas med her.
+            // Duplikatsjekken i appen bruker kunde, prosjekt og fakturatekst, så de tas med her. Merk: ProjectId her
+            // speiler appens modell (FikenInvoiceDraftSummary.ProjectId, flatt «projectId»). Det er ikke bekreftet
+            // mot et ekte svar fra GET /invoices/drafts, så ekte Fiken kan oppføre seg annerledes.
             InvoiceDrafts.Add(new FikenInvoiceDraftSummary(
                 id, request.Uuid, request.Type, request.IssueDate, request.DaysUntilDueDate, request.InvoiceText,
                 request.OrderReference, net, gross, request.ProjectId, customer is null ? [] : [customer]));
@@ -485,6 +487,18 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
                 200_001 + i, names[i], email, null, number, $"1500:{number}", Customer: true, Supplier: false,
                 Inactive: false, DaysUntilInvoicingDueDate: 14, Groups: null));
         }
+
+        // Kunder for speidergruppene i FakeMinSpeidingClient (Sunndal har ingen med vilje, så den kan opprettes fra siden).
+        Customers.Add(new FikenContact(
+            200_101, FakeMinSpeidingClient.MoldeGroup, "kasserer.molde@example.no", null, 900_101, "1500:900101",
+            Customer: true, Supplier: false, Inactive: false, DaysUntilInvoicingDueDate: 14, Groups: null));
+        Customers.Add(new FikenContact(
+            200_102, FakeMinSpeidingClient.AukraGroup, "kasserer.aukra@example.no", null, 900_102, "1500:900102",
+            Customer: true, Supplier: false, Inactive: false, DaysUntilInvoicingDueDate: 14, Groups: null));
+
+        Customers.Add(new FikenContact(
+            200_103, FakeMinSpeidingClient.FraenaGroup, "kasserer.fraena@example.no", null, 900_103, "1500:900103",
+            Customer: true, Supplier: false, Inactive: false, DaysUntilInvoicingDueDate: 14, Groups: null));
 
         // Debet er positivt og kredit negativt i øre. Resultatbidrag i kroner er -beløp/100 (se BudgetReportBuilder).
         foreach (var y in new[] { year, year - 1 })
