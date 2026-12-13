@@ -44,9 +44,10 @@ jobs:
       - name: Sjekk formatering
         run: dotnet format "$SOLUTION" --verify-no-changes --no-restore
 
+      # Ende-til-ende-testene trenger nettleser og kjører i egen jobb (e2e).
       - name: Test
         run: >
-          dotnet test "$SOLUTION" --no-build -c Release
+          dotnet test tests/FikenHjelper.Tests --no-build -c Release
           --logger "trx;LogFileName=test-results.trx"
           --logger "GitHubActions"
           --results-directory TestResults
@@ -56,5 +57,62 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: test-results
+          path: TestResults
+          if-no-files-found: ignore
+
+  e2e:
+    name: Ende-til-ende-tester
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore tests/FikenHjelper.E2ETests
+
+      - name: Bygg
+        run: dotnet build tests/FikenHjelper.E2ETests --no-restore -c Release -warnaserror
+
+      - name: Finn Playwright-versjon
+        id: playwright
+        run: |
+          version=$(grep -oP 'Microsoft.Playwright" Version="\K[^"]+' tests/FikenHjelper.E2ETests/FikenHjelper.E2ETests.csproj)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Mellomlagre Playwright-nettlesere
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      - name: Installer Chromium med avhengigheter
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pwsh tests/FikenHjelper.E2ETests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
+
+      - name: Installer systemavhengigheter for Chromium
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pwsh tests/FikenHjelper.E2ETests/bin/Release/net11.0/playwright.ps1 install-deps chromium
+
+      - name: Kjør ende-til-ende-tester
+        run: >
+          dotnet test tests/FikenHjelper.E2ETests --no-build -c Release
+          --logger "trx;LogFileName=e2e-results.trx"
+          --logger "GitHubActions"
+          --results-directory TestResults
+
+      - name: Last opp testresultater
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-test-results
           path: TestResults
           if-no-files-found: ignore
