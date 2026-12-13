@@ -210,15 +210,20 @@ FikenHjelper.slnx
 
 ---
 
-## Testinfrastruktur – ende-til-ende-tester med falsk Fiken *(Under arbeid)*
+## Testinfrastruktur – ende-til-ende-tester med falsk Fiken *(Implementert, steg 1–4. Steg 5 gjenstår)*
 **Mål:** Teste hele flyter i nettleseren (budsjett, prosjektfordeling, fakturautkast) uten innlogging i Fiken og uten testforetak, slik at de kan kjøres på alle maskiner og i CI.
 
 - Erfaring fra QA-runden (PR #23): en enkel falsk `IFikenClient` som registreres etter `AddFikenApiClient()` (siste registrering vinner), pluss `Fiken:CompanySlug`/`Fiken:ApiToken` og en egen `FikenHjelper:DataDirectory`, var nok til å teste fordelingsdialogen manuelt. Startkoden i appen trengte ingen endring.
-- Plan:
-  - `FakeFikenClient` i testprosjektet: syntetiske prosjekter, posteringer, kunder og kontoer (oppdiktede navn, `@example.no`, medlemsnumre som 900001). Skrivekall (`CreateInvoiceDraftAsync`, `CreateCustomerAsync`) registreres i minnet i stedet for å sendes, så testene kan sjekke nøyaktig hva som ville blitt laget i Fiken.
-  - Appen startes i prosessen (`WebApplicationFactory` med Kestrel) med den falske klienten og en midlertidig datamappe. Sidene styres med Playwright for .NET.
-  - Første tester: fordelingsdialogen (desimaltall med punktum og komma, Enter, ugyldig verdi), budsjettoppsett med lagring og angre, og fakturautkast (0 kr-utelatelse, duplikater, demo-sperre).
-  - Kjøres i CI hvis Playwright-nettlesere kan installeres der uten for mye tid. Ellers som eget, manuelt testsett.
+- **Implementert** (`tests/FikenHjelper.E2ETests`, egen CI-jobb `e2e`):
+  - Infrastruktur (steg 1): `FakeFikenClient` (syntetiske data, skrivekall lagres i minnet og logges), `FakeMinSpeidingClient`, `FikenHjelperAppFactory` (ekte Kestrel på tilfeldig port, midlertidig datamappe, utgående HTTP blokkert, serverfeil samlet), Playwright-fixture som deles av alle testklasser og venter på Blazor-kretsen, `Reset()` mellom tester.
+  - Budsjett (steg 2): fordelingsdialogen (punktum og komma, Enter, ugyldig verdi), budsjettoppsett med lagring, angre og advarsel ved ulagrede endringer.
+  - Fakturautkast (steg 3): 0 kr utelates, duplikater (utkast i Fiken, med og uten prosjekt, og etter ny innlasting) og demo-sperre.
+  - Regresjonstester (steg 4) for to feil fra Fase 7 (PR #40): andelsfeltet på `/tilskudd/{id}` (`DecimalField` med `Adornment`) og avhukingen i prosjektvelgerne for tilskudd og budsjett (`@key`). Testene er kontrollert ved å rulle tilbake rettelsene midlertidig, og feiler da.
+- **Kjente punkter:**
+  - Rettelsene i PR #51 (global interaktiv ruting så `NavigationLock` virker for lenker i appen, og sperre for ugyldig andel i fordelingsdialogen) ligger nederst i stacken. Testene for dem er slått på, og `GrantEditTests` og røyktester for 404- og feilsiden er lagt til.
+  - `projectId` på utkastssammendraget (`FikenInvoiceDraftSummary`) er ikke bekreftet mot ekte svar fra `GET /invoices/drafts`. Gjelder duplikatsjekken når et prosjekt er valgt. Må sjekkes mot Fiken på Windows-maskinen.
+  - Det er ikke bekreftet at Fiken godtar 0 kr-linjer i et fakturautkast (grupper med både betalende og 0 kr-deltakere sender 0 kr-linjen med).
+- **Gjenstår, steg 5:** måle og forbedre kjøretiden (oppstart av app og Chromium kontra tid per test, delt kontekst, parallellkjøring), og se på tilskuddssidene og kvalitetssjekken i flere tester.
 - Erstatter ikke manuell verifisering mot testforetaket i Fiken på Windows-maskinen. Den falske klienten kjenner ikke Fikens egne valideringer og feilsvar.
 
 ---
@@ -291,7 +296,7 @@ FikenHjelper.slnx
 - **Gjenstår:**
   - Fylle inn frister og vedtaksdato på eksisterende tilskudd, så fristkontrollene i kvalitetssjekken får noe å vise.
   - Tilskudd på budsjettsiden, når det er avklart hvordan prosjekter med mange tilskudd skal vises.
-  - Ende-til-ende-tester når testinfrastrukturen (se Fase 6) finnes.
+  - Flere ende-til-ende-tester. Delvis dekket: regresjonstester for andelsfeltet og prosjektvelgerne, se «Testinfrastruktur». Gjenstår bl.a. forslag til utbetalinger, bruk per konto og kvalitetssjekken.
   - Kontrollen «Kostnader utenfor bruksperioden» ser bare på årene som hentes for tilskuddet (fra tidligste kjente dato), så kostnader i tidligere år fanges ikke.
 
 ### Rekkefølge (én PR per steg)
