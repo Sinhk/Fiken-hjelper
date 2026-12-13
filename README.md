@@ -35,6 +35,23 @@ dotnet user-secrets --project src/FikenHjelper.Web set "Fiken:ApiToken" "DIN_PER
 
 Tokens og innstillinger lagres lokalt utenfor Git i `%LocalAppData%\FikenHjelper\config.json` og fornyes automatisk.
 
+#### Utviklingsmaskin som bare skal nå testforetaket (Linux/macOS)
+
+OAuth-innloggingen gir tilgang til alle foretakene brukeren har i Fiken. På en maskin som bare skal brukes mot testforetaket, legger du derfor inn en sperre i appen. Da stopper Web og MCP-serveren alle kall til andre foretak før de sendes. Unntaket er listen over foretak.
+
+```bash
+SLUG="slug-til-testforetaket"   # bytt ut: står i adressen når du er inne i foretaket i Fiken
+dotnet user-secrets --project src/FikenHjelper.Web set "Fiken:ClientId" "DIN_CLIENT_ID"
+dotnet user-secrets --project src/FikenHjelper.Web set "Fiken:CompanySlug" "$SLUG"
+dotnet user-secrets --project src/FikenHjelper.Web set "Fiken:AllowedCompanySlugs" "$SLUG"
+```
+
+- Web og MCP-serveren bruker de samme user-secrets (`~/.microsoft/usersecrets/…`). Datamappen er `~/.local/share/FikenHjelper/` på Linux og `~/Library/Application Support/FikenHjelper/` på macOS.
+- `Fiken:AllowedCompanySlugs` er kommaseparert. Står den tom, er det ingen sperre (slik er det på hovedmaskinen). Web og MCP leser user-secrets også utenfor Development, så sperren gjelder uansett hvordan appen startes.
+- Start appen på en annen port enn 5066/7193, f.eks. `dotnet run --project src/FikenHjelper.Web --launch-profile http --urls http://localhost:5166`. Legg da `http://localhost:5166/fiken/oauth/callback` til som Redirect URI i OAuth-appen i Fiken.
+- Sitter du ikke ved maskinen, kan du logge inn gjennom en SSH-tunnel fra din egen nettleser: `ssh -L 5166:localhost:5166 <maskin>`, og åpne `http://localhost:5166/fiken/oauth/login` lokalt. Da fungerer også Google-innlogging i Fiken.
+- Ikke kopier `config.json` med OAuth-tokens fra en annen maskin. Refresh-tokenet byttes ut ved hver fornyelse, så to maskiner med samme token logger hverandre ut.
+
 ### 3. Start web-appen
 
 ```powershell

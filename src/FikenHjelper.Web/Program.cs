@@ -19,6 +19,13 @@ CultureInfo.DefaultThreadCurrentCulture = norwegian;
 CultureInfo.DefaultThreadCurrentUICulture = norwegian;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// User-secrets lastes også utenfor Development, som i MCP-serveren. Ellers ville f.eks. Fiken:AllowedCompanySlugs
+// stille forsvinne når appen startes uten launch-profil. Miljøvariabler og argumenter overstyrer fortsatt.
+builder.Configuration.AddUserSecrets(typeof(Program).Assembly, optional: true);
+builder.Configuration.AddEnvironmentVariables();
+builder.Configuration.AddCommandLine(args);
+
 builder.AddServiceDefaults();
 
 builder.Services.AddRazorComponents()
@@ -67,6 +74,9 @@ builder.Services.AddSingleton<IFikenOAuthService>(sp =>
         () => factory.CreateClient(FikenOAuthService.HttpClientName),
         sp.GetRequiredService<ILocalConfigStore>());
 });
+
+// Valgfri sperre: bare disse foretakene kan brukes (f.eks. bare testforetaket på en utviklingsmaskin).
+builder.Services.AddSingleton(new FikenCompanyAllowList(builder.Configuration["Fiken:AllowedCompanySlugs"]));
 
 // Delt med MCP-serveren via låsfil i datamappen. Må registreres før AddFikenApiClient (TryAdd).
 builder.Services.AddSingleton(sp => FikenRateLimiter.CreateShared(sp.GetRequiredService<ILocalConfigStore>().DataDirectory));
