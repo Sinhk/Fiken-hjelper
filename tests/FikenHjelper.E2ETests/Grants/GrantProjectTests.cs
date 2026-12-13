@@ -5,7 +5,6 @@ using Microsoft.Playwright;
 namespace FikenHjelper.E2ETests.Grants;
 
 /// <summary>Regresjonstester for to feil som ble rettet i Fase 7 (PR #40): andelsfeltet og prosjektvelgeren for tilskudd.</summary>
-[Collection(E2ECollection.Name)]
 public sealed class GrantProjectTests(PlaywrightFixture fixture) : E2ETestBase(fixture)
 {
     private static readonly Guid GrantId = Guid.Parse("00000000-0000-0000-0000-0000000000a1");

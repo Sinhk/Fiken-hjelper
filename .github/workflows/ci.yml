@@ -74,6 +74,14 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Mellomlagre NuGet-pakker
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          # Bare prosjektene e2e-jobben gjenoppretter (E2E, Web, Core og ServiceDefaults). Det finnes ingen Directory.*.props.
+          key: nuget-e2e-${{ runner.os }}-${{ hashFiles('tests/FikenHjelper.E2ETests/*.csproj', 'src/FikenHjelper.Web/*.csproj', 'src/FikenHjelper.Core/*.csproj', 'src/FikenHjelper.ServiceDefaults/*.csproj', 'global.json') }}
+          restore-keys: nuget-e2e-${{ runner.os }}-
+
       - name: Restore
         run: dotnet restore tests/FikenHjelper.E2ETests
 

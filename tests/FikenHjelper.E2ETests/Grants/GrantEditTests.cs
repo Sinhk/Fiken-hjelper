@@ -5,7 +5,6 @@ using Microsoft.Playwright;
 
 namespace FikenHjelper.E2ETests.Grants;
 
-[Collection(E2ECollection.Name)]
 public sealed class GrantEditTests(PlaywrightFixture fixture) : E2ETestBase(fixture)
 {
     private static readonly Guid GrantId = Guid.Parse("00000000-0000-0000-0000-0000000900aa");
