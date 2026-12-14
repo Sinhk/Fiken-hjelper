@@ -129,7 +129,7 @@ public sealed class InvoiceTools(
             resolvedCustomerId = candidates[0].ContactId;
         }
 
-        var invoices = await fiken.GetInvoicesAsync(slug, resolvedCustomerId, from, to, settled, orderReference, ct);
+        var invoices = await fiken.GetInvoicesAsync(slug, resolvedCustomerId, from, to, settled, orderReference, ct: ct);
         IEnumerable<FikenInvoice> filtered = invoices;
         if (projectId is { } pid)
         {
@@ -192,12 +192,24 @@ public sealed class InvoiceTools(
         FikenInvoice? invoice = null;
         if (invoiceId is { } iid)
         {
-            invoice = await fiken.GetInvoiceAsync(slug, iid, ct);
+            try
+            {
+                invoice = await fiken.GetInvoiceAsync(slug, iid, ct);
+            }
+            catch (FikenApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+            {
+                return new
+                {
+                    found = false,
+                    invoiceId = iid,
+                    message = $"Fant ingen salgsfaktura med invoiceId {iid}."
+                };
+            }
         }
         else if (invoiceNumber is { } inum)
         {
-            var allInvoices = await fiken.GetInvoicesAsync(slug, ct: ct);
-            invoice = allInvoices.FirstOrDefault(i => i.InvoiceNumber == inum);
+            var matches = await fiken.GetInvoicesAsync(slug, invoiceNumber: inum, ct: ct);
+            invoice = matches.FirstOrDefault(i => i.InvoiceNumber == inum);
             if (invoice is null)
             {
                 return new
@@ -211,7 +223,11 @@ public sealed class InvoiceTools(
         else if (saleId is { } sid)
         {
             var sale = await purchasing.GetSaleAsync(slug, sid, ct);
-            invoice = await InvoiceFormatting.FindInvoiceForSaleAsync(fiken, slug, sale, ct);
+            // Bare salg av typen «invoice» har en Fiken-faktura. Kontantsalg og eksterne fakturaer kan ellers
+            // feilaktig matches mot en annen faktura med samme nummer.
+            invoice = string.Equals(sale.Kind, "invoice", StringComparison.OrdinalIgnoreCase)
+                ? await InvoiceFormatting.FindInvoiceForSaleAsync(fiken, slug, sale, ct)
+                : null;
             if (invoice is null)
             {
                 return new
@@ -278,7 +294,7 @@ public sealed class InvoiceTools(
 
         if (projectId is { } pid)
         {
-            filtered = filtered.Where(d => (d.ProjectId ?? d.Project?.ProjectId) == pid);
+            filtered = filtered.Where(d => d.ProjectId == pid);
         }
 
         var ordered = filtered
@@ -293,7 +309,6 @@ public sealed class InvoiceTools(
             shown = Math.Min(ordered.Count, limit),
             drafts = ordered.Take(limit).Select(d =>
             {
-                var pidValue = d.ProjectId ?? d.Project?.ProjectId;
                 var dueDate = DateOnly.TryParseExact(d.IssueDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var issue)
                     && d.DaysUntilDueDate is { } days
                     ? issue.AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
@@ -313,8 +328,8 @@ public sealed class InvoiceTools(
                     d.OrderReference,
                     d.Currency,
                     d.BankAccountNumber,
-                    projectId = pidValue,
-                    project = d.Project?.Name ?? (pidValue is { } p ? projectNames.GetValueOrDefault(p) : null),
+                    d.ProjectId,
+                    project = d.ProjectId is { } p ? projectNames.GetValueOrDefault(p) : null,
                     netKr = ToolSupport.Kr(d.Net),
                     grossKr = ToolSupport.Kr(d.Gross),
                     customers = (d.Customers ?? []).Select(c => new { c.ContactId, c.Name, c.CustomerNumber }).ToList(),

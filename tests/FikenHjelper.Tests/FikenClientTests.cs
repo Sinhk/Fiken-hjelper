@@ -159,10 +159,12 @@ public sealed class FikenClientTests
             issueDateTo: new DateOnly(2026, 8, 31),
             settled: false,
             orderReference: "KT26-100",
+            invoiceNumber: 1042,
             ct: TestContext.Current.CancellationToken);
 
         Assert.NotNull(capturedPathAndQuery);
         Assert.Contains("customerId=50", capturedPathAndQuery);
+        Assert.Contains("invoiceNumber=1042", capturedPathAndQuery);
         Assert.Contains("issueDateGe=2026-08-01", capturedPathAndQuery);
         Assert.Contains("issueDateLe=2026-08-31", capturedPathAndQuery);
         Assert.Contains("settled=false", capturedPathAndQuery);

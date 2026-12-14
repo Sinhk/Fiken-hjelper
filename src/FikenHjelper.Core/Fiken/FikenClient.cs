@@ -160,6 +160,7 @@ public sealed partial class FikenClient : IFikenClient
         DateOnly? issueDateTo = null,
         bool? settled = null,
         string? orderReference = null,
+        long? invoiceNumber = null,
         CancellationToken ct = default)
     {
         ValidateSlug(companySlug);
@@ -188,6 +189,12 @@ public sealed partial class FikenClient : IFikenClient
         if (!string.IsNullOrWhiteSpace(orderReference))
         {
             query.Add($"orderReference={Uri.EscapeDataString(orderReference.Trim())}");
+        }
+
+        if (invoiceNumber is { } number)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number, nameof(invoiceNumber));
+            query.Add($"invoiceNumber={number}");
         }
 
         var path = $"companies/{Uri.EscapeDataString(companySlug)}/invoices"

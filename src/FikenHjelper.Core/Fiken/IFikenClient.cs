@@ -51,7 +51,7 @@ public interface IFikenClient
         DateOnly to,
         CancellationToken ct = default);
 
-    /// <summary>Henter kundefakturaer med valgfrie filtre (<c>GET /invoices</c>).</summary>
+    /// <summary>Henter kundefakturaer med valgfrie filtre (<c>GET /invoices</c>), bl.a. fakturanummer.</summary>
     Task<IReadOnlyList<FikenInvoice>> GetInvoicesAsync(
         string companySlug,
         long? customerId = null,
@@ -59,6 +59,7 @@ public interface IFikenClient
         DateOnly? issueDateTo = null,
         bool? settled = null,
         string? orderReference = null,
+        long? invoiceNumber = null,
         CancellationToken ct = default);
 
     /// <summary>Henter én kundefaktura med alle varelinjer (<c>GET /invoices/{invoiceId}</c>).</summary>

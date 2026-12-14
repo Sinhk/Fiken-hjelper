@@ -174,6 +174,14 @@ public sealed class McpInvoiceToolsTests : IDisposable
         var byNumber = ToJson(await tools.GetInvoice(invoiceNumber: 1042, ct: ct));
         Assert.True(byNumber.GetProperty("found").GetBoolean());
         Assert.Equal(501, byNumber.GetProperty("invoice").GetProperty("invoiceId").GetInt64());
+        Assert.Contains(_api.Calls, c => c.PathAndQuery.Contains("/invoices?invoiceNumber=1042&", StringComparison.Ordinal));
+
+        var missingNumber = ToJson(await tools.GetInvoice(invoiceNumber: 9999, ct: ct));
+        Assert.False(missingNumber.GetProperty("found").GetBoolean());
+
+        var missingId = ToJson(await tools.GetInvoice(invoiceId: 404404, ct: ct));
+        Assert.False(missingId.GetProperty("found").GetBoolean());
+        Assert.Equal(404404, missingId.GetProperty("invoiceId").GetInt64());
 
         _api.Get("companies/test-as/sales/900", """
             {
@@ -210,6 +218,23 @@ public sealed class McpInvoiceToolsTests : IDisposable
         var nonInvoiceSale = ToJson(await tools.GetInvoice(saleId: 901, ct: ct));
         Assert.False(nonInvoiceSale.GetProperty("found").GetBoolean());
         Assert.Equal("Kiosk", nonInvoiceSale.GetProperty("saleLines")[0].GetProperty("description").GetString());
+
+        // Ekstern faktura med samme salgsnummer som en Fiken-faktura for samme kunde skal ikke matches.
+        _api.Get("companies/test-as/sales/902", """
+            {
+              "saleId": 902,
+              "saleNumber": "1042",
+              "date": "2026-08-15",
+              "kind": "external_invoice",
+              "netAmount": 140000,
+              "vatAmount": 0,
+              "settled": false,
+              "customer": {"contactId":50,"name":"Nordfjord speidergruppe","customer":true,"supplier":true,"inactive":false},
+              "deleted": false
+            }
+            """);
+        var externalSale = ToJson(await tools.GetInvoice(saleId: 902, ct: ct));
+        Assert.False(externalSale.GetProperty("found").GetBoolean());
 
         await Assert.ThrowsAsync<McpException>(() => tools.GetInvoice(ct: ct));
         await Assert.ThrowsAsync<McpException>(() => tools.GetInvoice(invoiceId: 501, invoiceNumber: 1042, ct: ct));

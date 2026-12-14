@@ -155,24 +155,55 @@ public sealed class InvoiceDraftValidatorTests
     {
         var banks = new[]
         {
-            new FikenBankAccount(1, "Sparekonto", "1950", "98765432100", "savings", false),
-            new FikenBankAccount(2, "Test driftskonto", "1920", "11112233333", "normal", false)
+            new FikenBankAccount(1, "Skattetrekkskonto", "1950", "98765432100", "tax_deduction", false),
+            new FikenBankAccount(2, "Test driftskonto", "1920", "11112233333", "normal", false),
+            new FikenBankAccount(3, "Gammel driftskonto", "1920:2", "44445566666", "normal", true)
         };
 
-        // Fremmed bankkonto i innstillinger skal ignoreres, så testforetakets aktive normal-konto velges.
+        // Fremmed bankkonto i innstillinger brukes ikke, og brukeren får beskjed. Den eneste aktive normal-kontoen velges.
         var foreignDefault = InvoiceDraftValidator.Validate(
             ValidInput(),
             CreateContext(Customer(), bankAccounts: banks, defaultBank: "99998877777"));
         Assert.True(foreignDefault.IsValid);
         Assert.Equal("11112233333", foreignDefault.Request!.BankAccountNumber);
-        Assert.Contains(foreignDefault.Warnings, w => w.Contains("flere aktive bankkontoer", StringComparison.Ordinal));
+        Assert.Contains(foreignDefault.Warnings, w => w.Contains("Standard bankkonto 99998877777", StringComparison.Ordinal));
+        Assert.DoesNotContain(foreignDefault.Warnings, w => w.Contains("flere aktive bankkontoer", StringComparison.Ordinal));
+
+        // Standardkonto som er inaktiv i Fiken brukes heller ikke.
+        var inactiveDefault = InvoiceDraftValidator.Validate(
+            ValidInput(),
+            CreateContext(Customer(), bankAccounts: banks, defaultBank: "4444.55.66666"));
+        Assert.Equal("11112233333", inactiveDefault.Request!.BankAccountNumber);
+        Assert.Contains(inactiveDefault.Warnings, w => w.Contains("Standard bankkonto", StringComparison.Ordinal));
+
+        // Uten vanlige bankkontoer i Fiken brukes standardkontoen fra innstillingene, med advarsel.
+        var noNormalBanks = InvoiceDraftValidator.Validate(
+            ValidInput(),
+            CreateContext(Customer(), bankAccounts: [banks[0]], defaultBank: "1234 56 78903"));
+        Assert.True(noNormalBanks.IsValid);
+        Assert.Equal("12345678903", noNormalBanks.Request!.BankAccountNumber);
+        Assert.Contains(noNormalBanks.Warnings, w => w.Contains("ingen aktive vanlige bankkontoer", StringComparison.Ordinal));
 
         // Eksplisitt bankkonto med punktum/mellomrom matches mot foretakets bankkonto.
         var explicitSpaced = InvoiceDraftValidator.Validate(
-            ValidInput(bankAccount: "9876 54 32100"),
+            ValidInput(bankAccount: "1111 22 33333"),
             CreateContext(Customer(), bankAccounts: banks));
         Assert.True(explicitSpaced.IsValid);
-        Assert.Equal("98765432100", explicitSpaced.Request!.BankAccountNumber);
+        Assert.Equal("11112233333", explicitSpaced.Request!.BankAccountNumber);
+
+        // Skattetrekkskonto kan ikke brukes som betalingskonto.
+        var taxDeduction = InvoiceDraftValidator.Validate(
+            ValidInput(bankAccount: "98765432100"),
+            CreateContext(Customer(), bankAccounts: banks));
+        Assert.False(taxDeduction.IsValid);
+        Assert.Contains(taxDeduction.Errors, e => e.Contains("tax_deduction", StringComparison.Ordinal));
+
+        // Flere aktive normal-kontoer: første velges, med advarsel.
+        var twoNormal = InvoiceDraftValidator.Validate(
+            ValidInput(),
+            CreateContext(Customer(), bankAccounts: [banks[1], banks[2] with { Inactive = false }]));
+        Assert.Equal("11112233333", twoNormal.Request!.BankAccountNumber);
+        Assert.Contains(twoNormal.Warnings, w => w.Contains("flere aktive bankkontoer", StringComparison.Ordinal));
 
         // Ukjent eksplisitt bankkonto avvises.
         var unknownExplicit = InvoiceDraftValidator.Validate(

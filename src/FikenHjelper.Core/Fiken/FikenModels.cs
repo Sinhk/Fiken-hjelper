@@ -109,8 +109,7 @@ public sealed record FikenInvoiceDraftSummary(
     [property: JsonPropertyName("ourReference")] string? OurReference = null,
     [property: JsonPropertyName("currency")] string? Currency = null,
     [property: JsonPropertyName("bankAccountNumber")] string? BankAccountNumber = null,
-    [property: JsonPropertyName("lines")] IReadOnlyList<FikenInvoiceLine>? Lines = null,
-    [property: JsonPropertyName("project")] FikenProjectRef? Project = null);
+    [property: JsonPropertyName("lines")] IReadOnlyList<FikenInvoiceLine>? Lines = null);
 
 public sealed record FikenJournalEntryLine(
     [property: JsonPropertyName("amount")] long Amount,

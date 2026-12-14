@@ -252,6 +252,7 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
         DateOnly? issueDateTo = null,
         bool? settled = null,
         string? orderReference = null,
+        long? invoiceNumber = null,
         CancellationToken ct = default)
     {
         ValidateSlug(companySlug);
@@ -267,6 +268,7 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
                 .Where(i => settled is null || (i.Sale?.Settled ?? !unsettledIds.Contains(i.InvoiceId)) == settled)
                 .Where(i => string.IsNullOrWhiteSpace(orderReference)
                     || string.Equals(i.OrderReference?.Trim(), orderReference.Trim(), StringComparison.Ordinal))
+                .Where(i => invoiceNumber is null || i.InvoiceNumber == invoiceNumber)
                 .ToArray();
             return Task.FromResult(result);
         }

@@ -223,6 +223,10 @@ public static partial class InvoiceDraftValidator
         return (resolvedDays, issueDate.AddDays(resolvedDays));
     }
 
+    /// <summary>
+    /// Velger betalingskonto for fakturaen. Bare aktive bankkontoer av typen <c>normal</c> i Fiken kan brukes;
+    /// skattetrekks-, valuta- og kredittkortkontoer avvises.
+    /// </summary>
     private static string? ResolveBankAccount(
         string? requestedBankAccount,
         string? defaultBankAccount,
@@ -233,54 +237,67 @@ public static partial class InvoiceDraftValidator
         var activeBanks = bankAccounts
             .Where(b => !b.Inactive && !string.IsNullOrWhiteSpace(b.BankAccountNumber))
             .ToList();
+        var normalBanks = activeBanks.Where(IsNormalBankAccount).ToList();
 
         var explicitBank = Clean(requestedBankAccount);
         if (explicitBank is not null)
         {
             var explicitNorm = NormalizeBankAccount(explicitBank);
-            if (activeBanks.Count > 0)
+            if (FindBank(normalBanks, explicitNorm) is { } match)
             {
-                var match = activeBanks.FirstOrDefault(b =>
-                    string.Equals(NormalizeBankAccount(b.BankAccountNumber!), explicitNorm, StringComparison.Ordinal));
-                if (match is not null)
-                {
-                    return match.BankAccountNumber!.Trim();
-                }
+                return match.BankAccountNumber!.Trim();
+            }
 
-                var validList = string.Join(", ", activeBanks.Select(b => $"{b.BankAccountNumber!.Trim()} ({b.Name})"));
-                errors.Add($"Fant ikke aktiv bankkonto «{explicitBank}» i Fiken. Gyldige bankkontoer: {validList}.");
+            if (FindBank(activeBanks, explicitNorm) is { } wrongType)
+            {
+                errors.Add($"Bankkontoen «{wrongType.Name}» ({wrongType.BankAccountNumber!.Trim()}) er av typen {wrongType.Type} og kan ikke brukes som betalingskonto på fakturaen. {ValidBanksText(normalBanks)}");
+                return null;
+            }
+
+            if (normalBanks.Count > 0)
+            {
+                errors.Add($"Fant ikke aktiv bankkonto «{explicitBank}» i Fiken. {ValidBanksText(normalBanks)}");
                 return null;
             }
 
             if (explicitNorm.Length == 11 && explicitNorm.All(char.IsDigit))
             {
-                warnings.Add("Foretaket har ingen registrerte bankkontoer i Fiken; kontroller at kontonummeret stemmer.");
+                warnings.Add("Foretaket har ingen aktive vanlige bankkontoer i Fiken; kontroller at kontonummeret stemmer.");
                 return explicitNorm;
             }
 
-            warnings.Add("Foretaket har ingen registrerte bankkontoer i Fiken, og kontonummeret er ikke 11 siffer; kontroller betalingskonto på utkastet.");
+            warnings.Add("Foretaket har ingen aktive vanlige bankkontoer i Fiken, og kontonummeret er ikke 11 siffer; kontroller betalingskonto på utkastet.");
             return explicitBank;
         }
 
         var defaultNorm = NormalizeBankAccount(defaultBankAccount);
         if (defaultNorm.Length > 0)
         {
-            var defaultMatch = activeBanks.FirstOrDefault(b =>
-                string.Equals(NormalizeBankAccount(b.BankAccountNumber!), defaultNorm, StringComparison.Ordinal));
-            if (defaultMatch is not null)
+            if (FindBank(normalBanks, defaultNorm) is { } defaultMatch)
             {
                 return defaultMatch.BankAccountNumber!.Trim();
             }
+
+            if (normalBanks.Count == 0)
+            {
+                warnings.Add($"Foretaket har ingen aktive vanlige bankkontoer i Fiken; bruker standard bankkonto {defaultBankAccount!.Trim()} fra innstillingene. Kontroller betalingskonto på utkastet.");
+                return defaultNorm;
+            }
+
+            warnings.Add($"Standard bankkonto {defaultBankAccount!.Trim()} i innstillingene finnes ikke som aktiv vanlig bankkonto i Fiken, så den brukes ikke.");
         }
 
-        if (activeBanks.Count > 0)
+        if (normalBanks.Count > 0)
         {
-            var chosen = activeBanks.FirstOrDefault(b => string.Equals(b.Type, "normal", StringComparison.OrdinalIgnoreCase))
-                ?? activeBanks[0];
+            var chosen = normalBanks[0];
             var number = chosen.BankAccountNumber!.Trim();
-            if (activeBanks.Count > 1)
+            if (normalBanks.Count > 1)
             {
                 warnings.Add($"Foretaket har flere aktive bankkontoer; valgte «{chosen.Name}» ({number}) automatisk.");
+            }
+            else if (defaultNorm.Length > 0)
+            {
+                warnings.Add($"Valgte «{chosen.Name}» ({number}) i stedet.");
             }
 
             return number;
@@ -289,6 +306,18 @@ public static partial class InvoiceDraftValidator
         warnings.Add("Ingen aktiv bankkonto funnet i Fiken; kontroller betalingskonto på utkastet.");
         return null;
     }
+
+    private static bool IsNormalBankAccount(FikenBankAccount bank) =>
+        string.Equals(bank.Type, "normal", StringComparison.OrdinalIgnoreCase);
+
+    private static FikenBankAccount? FindBank(IEnumerable<FikenBankAccount> banks, string normalizedNumber) =>
+        banks.FirstOrDefault(b =>
+            string.Equals(NormalizeBankAccount(b.BankAccountNumber!), normalizedNumber, StringComparison.Ordinal));
+
+    private static string ValidBanksText(IReadOnlyList<FikenBankAccount> normalBanks) =>
+        normalBanks.Count == 0
+            ? "Foretaket har ingen aktive vanlige bankkontoer i Fiken."
+            : $"Gyldige bankkontoer: {string.Join(", ", normalBanks.Select(b => $"{b.BankAccountNumber!.Trim()} ({b.Name})"))}.";
 
     private static (List<FikenInvoiceDraftLineRequest> Lines, long TotalOre) ValidateLines(
         InvoiceDraftInput input,
