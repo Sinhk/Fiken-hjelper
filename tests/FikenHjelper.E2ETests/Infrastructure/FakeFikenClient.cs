@@ -42,6 +42,7 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
             Suppliers.Clear();
             JournalEntries.Clear();
             InvoiceDrafts.Clear();
+            Invoices.Clear();
             UnsettledInvoices.Clear();
             InboxDocuments.Clear();
             EhfDocuments.Clear();
@@ -69,6 +70,7 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
     public List<FikenContact> Suppliers { get; } = [];
     public List<FikenJournalEntry> JournalEntries { get; } = [];
     public List<FikenInvoiceDraftSummary> InvoiceDrafts { get; } = [];
+    public List<FikenInvoice> Invoices { get; } = [];
     public List<FikenInvoice> UnsettledInvoices { get; } = [];
     public List<FikenInboxDocument> InboxDocuments { get; } = [];
     public List<FikenEhfDocument> EhfDocuments { get; } = [];
@@ -193,9 +195,43 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
             // speiler appens modell (FikenInvoiceDraftSummary.ProjectId, flatt «projectId»), som er bekreftet mot
             // GET /invoices/drafts i testforetaket.
             InvoiceDrafts.Add(new FikenInvoiceDraftSummary(
-                id, request.Uuid, request.Type, request.IssueDate, request.DaysUntilDueDate, request.InvoiceText,
-                request.OrderReference, net, gross, request.ProjectId, customer is null ? [] : [customer]));
+                id,
+                request.Uuid,
+                request.Type,
+                request.IssueDate,
+                request.DaysUntilDueDate,
+                request.InvoiceText,
+                request.OrderReference,
+                net,
+                gross,
+                request.ProjectId,
+                customer is null ? [] : [customer],
+                YourReference: request.YourReference,
+                OurReference: request.OurReference,
+                Currency: request.Currency,
+                BankAccountNumber: request.BankAccountNumber,
+                Lines: request.Lines.Select(l => new FikenInvoiceLine(
+                    Description: l.Description,
+                    Comment: l.Comment,
+                    Quantity: l.Quantity,
+                    UnitPrice: l.UnitPrice,
+                    Net: LineOre(l.UnitPrice, l.Quantity),
+                    Vat: 0,
+                    Gross: LineOre(l.UnitPrice, l.Quantity),
+                    IncomeAccount: l.IncomeAccount,
+                    VatType: l.VatType)).ToArray()));
             return Task.FromResult(Created(companySlug, "invoices/drafts", id));
+        }
+    }
+
+    public Task<FikenInvoiceDraftSummary> GetInvoiceDraftAsync(string companySlug, long draftId, CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(draftId);
+        Record(nameof(GetInvoiceDraftAsync));
+        lock (_gate)
+        {
+            return Found(InvoiceDrafts.FirstOrDefault(d => d.DraftId == draftId), "fakturautkastet");
         }
     }
 
@@ -207,6 +243,46 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
             .Where(e => DateOnly.TryParse(e.Date, CultureInfo.InvariantCulture, out var date) && date >= from && date <= to)
             .ToArray();
         return Task.FromResult(result);
+    }
+
+    public Task<IReadOnlyList<FikenInvoice>> GetInvoicesAsync(
+        string companySlug,
+        long? customerId = null,
+        DateOnly? issueDateFrom = null,
+        DateOnly? issueDateTo = null,
+        bool? settled = null,
+        string? orderReference = null,
+        CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        Record(nameof(GetInvoicesAsync));
+        lock (_gate)
+        {
+            var unsettledIds = UnsettledInvoices.Select(i => i.InvoiceId).ToHashSet();
+            IReadOnlyList<FikenInvoice> result = Invoices
+                .Concat(UnsettledInvoices)
+                .DistinctBy(i => i.InvoiceId)
+                .Where(i => customerId is null || i.Customer?.ContactId == customerId)
+                .Where(i => InRange(i.IssueDate, issueDateFrom, issueDateTo))
+                .Where(i => settled is null || (i.Sale?.Settled ?? !unsettledIds.Contains(i.InvoiceId)) == settled)
+                .Where(i => string.IsNullOrWhiteSpace(orderReference)
+                    || string.Equals(i.OrderReference?.Trim(), orderReference.Trim(), StringComparison.Ordinal))
+                .ToArray();
+            return Task.FromResult(result);
+        }
+    }
+
+    public Task<FikenInvoice> GetInvoiceAsync(string companySlug, long invoiceId, CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(invoiceId);
+        Record(nameof(GetInvoiceAsync));
+        lock (_gate)
+        {
+            return Found(
+                Invoices.Concat(UnsettledInvoices).FirstOrDefault(i => i.InvoiceId == invoiceId),
+                "fakturaen");
+        }
     }
 
     public Task<IReadOnlyList<FikenInvoice>> GetUnsettledInvoicesAsync(string companySlug, CancellationToken ct = default)

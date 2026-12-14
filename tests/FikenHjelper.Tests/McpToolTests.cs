@@ -974,6 +974,47 @@ public sealed class McpStdioEndToEndTests : IDisposable
         Assert.Contains("Ikke koblet til Fiken", text);
     }
 
+    [Fact]
+    public async Task InvoiceTools_ValidateArgumentsAndHandleMissingLoginOverStdio()
+    {
+        await using var client = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        var missingArg = await client.CallToolAsync("get_invoice", cancellationToken: ct);
+        Assert.True(missingArg.IsError);
+        Assert.Contains("Oppgi nøyaktig én", TextContent(missingArg));
+
+        var badDates = await client.CallToolAsync(
+            "list_invoices",
+            new Dictionary<string, object?> { ["issueDateFrom"] = "2026-09-01", ["issueDateTo"] = "2026-08-01" },
+            cancellationToken: ct);
+        Assert.True(badDates.IsError);
+        Assert.Contains("issueDateFrom kan ikke være etter issueDateTo", TextContent(badDates));
+
+        var previewWithoutLogin = await client.CallToolAsync(
+            "preview_invoice_draft",
+            new Dictionary<string, object?>
+            {
+                ["customerId"] = 50L,
+                ["lines"] = new[]
+                {
+                    new Dictionary<string, object?>
+                    {
+                        ["description"] = "Deltakeravgift",
+                        ["quantity"] = 1m,
+                        ["unitPriceKr"] = 700m,
+                        ["incomeAccount"] = "3907"
+                    }
+                }
+            },
+            cancellationToken: ct);
+        Assert.True(previewWithoutLogin.IsError);
+        Assert.Contains("Ikke koblet til Fiken", TextContent(previewWithoutLogin));
+    }
+
+    private static string TextContent(CallToolResult result) =>
+        string.Join(" ", result.Content.OfType<TextContentBlock>().Select(c => c.Text));
+
     public void Dispose()
     {
         if (Directory.Exists(_dataDir))

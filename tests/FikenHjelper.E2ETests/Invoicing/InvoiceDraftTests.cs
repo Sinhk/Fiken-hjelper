@@ -180,4 +180,60 @@ public sealed class InvoiceDraftTests(PlaywrightFixture fixture) : E2ETestBase(f
         Assert.Empty(Fixture.Fiken.CreatedCustomers);
         Assert.Empty(Fixture.MinSpeidingCalls);
     }
+
+    [Fact]
+    public async Task Utkast_opprettet_med_InvoiceDraftValidator_oppdages_som_duplikat_i_web()
+    {
+        var sommerleirId = Fixture.Fiken.Projects.Single(p => p.Name == "Sommerleir").ProjectId;
+        var molde = CustomerNamed(Molde);
+        var validation = InvoiceDraftValidator.Validate(
+            new InvoiceDraftInput(
+                CustomerId: molde.ContactId,
+                IssueDate: new DateOnly(2026, 8, 20),
+                DaysUntilDueDate: 14,
+                DueDate: null,
+                DefaultIncomeAccount: "3200",
+                ProjectId: sommerleirId,
+                InvoiceText: "Etterfakturering via MCP",
+                YourReference: null,
+                OurReference: "Kasserer",
+                OrderReference: "KT26-MOLDE",
+                BankAccountNumber: null,
+                Lines:
+                [
+                    new InvoiceDraftLineInput("Deltakeravgift leder", 2m, 450m, null, "Etterfakturert")
+                ]),
+            new InvoiceDraftContext(
+                Fixture.Fiken.IncomeAccounts,
+                Fixture.Fiken.Projects,
+                Fixture.Fiken.BankAccounts,
+                Fixture.Fiken.InvoiceDrafts,
+                Fixture.Fiken.Invoices,
+                molde,
+                InvoiceDraftValidator.DefaultVatType,
+                14,
+                null,
+                null,
+                new DateOnly(2026, 8, 20)));
+
+        Assert.True(validation.IsValid);
+        var created = await Fixture.Fiken.CreateInvoiceDraftAsync(
+            FakeFikenClient.DefaultSlug,
+            validation.Request!,
+            TestContext.Current.CancellationToken);
+        var fetchedDraft = await Fixture.Fiken.GetInvoiceDraftAsync(
+            FakeFikenClient.DefaultSlug,
+            created.Id!.Value,
+            TestContext.Current.CancellationToken);
+        Assert.Single(fetchedDraft.Lines!);
+        Assert.Equal("OUTSIDE", fetchedDraft.Lines![0].VatType);
+
+        await using var page = await InvoicingPage.OpenAsync(Fixture);
+        await page.FetchEventAsync();
+        await page.SelectProjectAsync(Sommerleir);
+
+        await Assertions.Expect(page.DraftCard(Molde)).ToContainTextAsync("Finnes allerede som utkast i Fiken – opprettes ikke");
+        await Assertions.Expect(page.KpiValue("Finnes allerede i Fiken")).ToHaveTextAsync("1");
+        await Assertions.Expect(page.CreateButton).ToHaveTextAsync("Opprett 1 fakturautkast i Fiken");
+    }
 }
