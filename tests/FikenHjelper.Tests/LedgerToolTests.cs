@@ -20,7 +20,7 @@ public sealed class LedgerToolTests : IDisposable
         var cache = new FikenDataCache(_time);
         var context = new FikenContextService(store, client, cache);
         var reports = new BudgetReportService(client, new JsonBudgetStore(_api.DataDirectory), store, cache);
-        return new LedgerTools(reports, context, new FikenLookups(client, client, cache), client, _time);
+        return new LedgerTools(reports, context, new FikenLookups(client, client, cache), client, client, _time);
     }
 
     private static JsonElement ToJson(object value) =>
@@ -347,6 +347,63 @@ public sealed class LedgerToolTests : IDisposable
         var result = ToJson(await tools.InspectTransaction(purchaseId: 89, ct: TestContext.Current.CancellationToken));
 
         Assert.Equal(0m, result.GetProperty("source").GetProperty("outstandingKr").GetDecimal());
+    }
+
+    [Fact]
+    public async Task InspectTransaction_SaleId_EnrichesWithInvoiceLinesAndSaleOrderLines()
+    {
+        _api.Get("companies", """[{"name":"Krets AS","slug":"test-as","hasApiAccess":true,"testCompany":true}]""")
+            .Get("companies/test-as/accounts", """[{"code":"3907","name":"Deltakeravgift på vegne av gruppe"},{"code":"1500","name":"Kundefordringer"}]""")
+            .Get("companies/test-as/projects", """[{"projectId":9,"number":"9","name":"Kryss og Tvers 2026","completed":false}]""")
+            .Get("companies/test-as/transactions/700", """{"transactionId":700,"type":"Salg","description":"Faktura 1042","deleted":false,"entries":[]}""")
+            .Get("companies/test-as/sales/900", """
+                {
+                  "saleId": 900,
+                  "transactionId": 700,
+                  "saleNumber": "1042",
+                  "date": "2026-08-15",
+                  "kind": "invoice",
+                  "netAmount": 140000,
+                  "vatAmount": 0,
+                  "settled": false,
+                  "outstandingBalance": 140000,
+                  "customer": {"contactId": 50, "name": "Nordfjord speidergruppe", "customer": true, "supplier": false, "inactive": false},
+                  "deleted": false,
+                  "lines": [{"lineId": 1, "description": "Salgslinje", "netPrice": 140000, "vat": 0, "account": "3907", "vatType": "OUTSIDE", "projectId": 9}]
+                }
+                """)
+            .Get("companies/test-as/invoices", """
+                [
+                  {
+                    "invoiceId": 501,
+                    "invoiceNumber": 1042,
+                    "issueDate": "2026-08-15",
+                    "dueDate": "2026-08-29",
+                    "gross": 140000,
+                    "invoiceText": "Etterfakturering",
+                    "orderReference": "KT26-50",
+                    "sale": {"saleId": 900},
+                    "project": {"projectId": 9, "number": "9", "name": "Kryss og Tvers 2026"},
+                    "lines": [
+                      {"description": "Deltakeravgift leder", "quantity": 2, "unitPrice": 70000, "net": 140000, "vat": 0, "gross": 140000, "incomeAccount": "3907", "vatType": "OUTSIDE", "comment": "2 ledere"}
+                    ]
+                  }
+                ]
+                """);
+
+        var tools = CreateTools();
+        var result = ToJson(await tools.InspectTransaction(saleId: 900, ct: TestContext.Current.CancellationToken));
+        var source = result.GetProperty("source");
+
+        Assert.Equal("Salgslinje", source.GetProperty("lines")[0].GetProperty("description").GetString());
+        var invoice = source.GetProperty("invoice");
+        Assert.Equal(501, invoice.GetProperty("invoiceId").GetInt64());
+        Assert.Equal(1042, invoice.GetProperty("invoiceNumber").GetInt64());
+        var invLine = invoice.GetProperty("lines")[0];
+        Assert.Equal("Deltakeravgift leder", invLine.GetProperty("description").GetString());
+        Assert.Equal(2m, invLine.GetProperty("quantity").GetDecimal());
+        Assert.Equal(700m, invLine.GetProperty("unitPriceKr").GetDecimal());
+        Assert.Equal("3907", invLine.GetProperty("incomeAccount").GetString());
     }
 
     [Fact]

@@ -14,6 +14,7 @@ public sealed class LedgerTools(
     FikenContextService context,
     FikenLookups lookups,
     IFikenPurchasingClient purchasing,
+    IFikenClient fiken,
     TimeProvider time)
 {
     internal const string DebitCreditNote =
@@ -21,7 +22,7 @@ public sealed class LedgerTools(
         "På reskontro betyr debet på 1500:* økt kundefordring (eller tilbakebetaling) og kredit på 2400:* økt leverandørgjeld.";
 
     [McpServerTool(Name = "inspect_transaction", Title = "Inspiser bilag eller transaksjon", ReadOnly = true, Idempotent = true, OpenWorld = true)]
-    [Description("Slår opp ett enkeltbilag, kjøp, salg eller transaksjon i Fiken og viser alle posteringslinjer (inkludert balanse- og reskontrokonti som 1500, 2400 og 1920), betalinger og eventuell slettet/annullert-status. Oppgi nøyaktig én av transactionId, journalEntryId, purchaseId eller saleId.")]
+    [Description("Slår opp ett enkeltbilag, kjøp, salg eller transaksjon i Fiken og viser alle posteringslinjer (inkludert balanse- og reskontrokonti som 1500, 2400 og 1920), betalinger, varelinjer (når saleId oppgis) og eventuell slettet/annullert-status. Oppgi nøyaktig én av transactionId, journalEntryId, purchaseId eller saleId.")]
     public Task<object> InspectTransaction(
         [Description("Transaksjons-ID i Fiken (transactionId).")] long? transactionId = null,
         [Description("Posterings-ID i Fiken (journalEntryId).")] long? journalEntryId = null,
@@ -85,6 +86,24 @@ public sealed class LedgerTools(
             var grossOre = sale.NetAmount is not null || sale.VatAmount is not null
                 ? (sale.NetAmount ?? 0) + (sale.VatAmount ?? 0)
                 : (sale.Lines ?? []).Sum(l => (l.NetPrice ?? 0) + (l.Vat ?? 0));
+
+            FikenInvoice? matchedInvoice = null;
+            if (string.Equals(sale.Kind, "invoice", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    matchedInvoice = await InvoiceFormatting.FindInvoiceForSaleAsync(fiken, slug, sale, ct);
+                }
+                catch (FikenApiException)
+                {
+                    // Behold salgs- og posteringsdata hvis fakturaoppslaget feiler.
+                }
+            }
+
+            var saleLines = (sale.Lines ?? [])
+                .Select(l => InvoiceFormatting.FormatOrderLine(l, accountNames, projectNames))
+                .ToList();
+
             source = new
             {
                 type = "sale",
@@ -104,7 +123,11 @@ public sealed class LedgerTools(
                 grossKr = grossOre / 100m,
                 totalPaidKr = ToolSupport.Kr(sale.TotalPaid),
                 outstandingKr = ToolSupport.Kr(sale.OutstandingBalance),
-                payments = (sale.SalePayments ?? []).Select(p => ContactLedgerBuilder.FormatPayment(p, accountNames)).ToList()
+                payments = (sale.SalePayments ?? []).Select(p => ContactLedgerBuilder.FormatPayment(p, accountNames)).ToList(),
+                lines = saleLines.Count > 0 ? saleLines : null,
+                invoice = matchedInvoice is null
+                    ? null
+                    : InvoiceFormatting.FormatEmbeddedInvoice(matchedInvoice, accountNames, projectNames)
             };
         }
         else if (journalEntryId is { } jeid)

@@ -835,7 +835,7 @@ public sealed class McpStdioEndToEndTests : IDisposable
 {
     // MCP/LLM-klienter håndhever ofte maks 64 tegn på fullt prefikset verktøynavn (f.eks. «mcp_fiken-hjelper_fiken-hjelper_<verktøy>» bruker 32 tegn i prefikset).
     private const int MaxToolNameLength = 32;
-    private static readonly string[] WriteTools = ["create_purchase_draft", "attach_to_purchase_draft"];
+    private static readonly string[] WriteTools = ["create_purchase_draft", "attach_to_purchase_draft", "create_invoice_draft"];
     private readonly string _dataDir = Path.Combine(Path.GetTempPath(), "fh-mcp-e2e-" + Guid.NewGuid().ToString("N"));
 
     private async Task<McpClient> StartAsync()
@@ -902,9 +902,12 @@ public sealed class McpStdioEndToEndTests : IDisposable
         var names = tools.Select(t => t.Name).ToHashSet();
         foreach (var expected in new[]
                  {
-                     "get_fiken_context", "list_inbox_documents", "list_ehf_documents", "get_inbox_document",
+                     "get_fiken_context", "find_suppliers", "find_customers",
+                     "list_inbox_documents", "list_ehf_documents", "get_inbox_document",
                      "suggest_accounting_and_projects", "preview_purchase_draft", "create_purchase_draft",
                      "attach_to_purchase_draft",
+                     "list_invoices", "get_invoice", "list_invoice_drafts",
+                     "preview_invoice_draft", "create_invoice_draft",
                      "get_budget_status", "explain_project_variance", "find_accounting_anomalies",
                      "inspect_transaction", "inspect_contact_ledger", "get_grant_status"
                  })
@@ -946,9 +949,17 @@ public sealed class McpStdioEndToEndTests : IDisposable
             Assert.True(attachProps.TryGetProperty(prop, out _), $"attach_to_purchase_draft mangler parameter {prop}");
         }
 
+        var previewInvoiceTool = Assert.Single(tools, t => t.Name == "preview_invoice_draft");
+        var previewInvoiceProps = previewInvoiceTool.JsonSchema.GetProperty("properties");
+        foreach (var prop in new[] { "customerId", "lines", "incomeAccount", "projectId", "issueDate", "daysUntilDueDate", "dueDate" })
+        {
+            Assert.True(previewInvoiceProps.TryGetProperty(prop, out _), $"preview_invoice_draft mangler parameter {prop}");
+        }
+
         var prompts = await client.ListPromptsAsync(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Contains(prompts, p => p.Name == "behandle_innboks");
         Assert.Contains("KJØPSUTKAST", client.ServerInstructions);
+        Assert.Contains("SALGSFAKTURAUTKAST", client.ServerInstructions);
     }
 
     [Fact]
@@ -962,6 +973,47 @@ public sealed class McpStdioEndToEndTests : IDisposable
         var text = string.Join(" ", result.Content.OfType<TextContentBlock>().Select(c => c.Text));
         Assert.Contains("Ikke koblet til Fiken", text);
     }
+
+    [Fact]
+    public async Task InvoiceTools_ValidateArgumentsAndHandleMissingLoginOverStdio()
+    {
+        await using var client = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        var missingArg = await client.CallToolAsync("get_invoice", cancellationToken: ct);
+        Assert.True(missingArg.IsError);
+        Assert.Contains("Oppgi nøyaktig én", TextContent(missingArg));
+
+        var badDates = await client.CallToolAsync(
+            "list_invoices",
+            new Dictionary<string, object?> { ["issueDateFrom"] = "2026-09-01", ["issueDateTo"] = "2026-08-01" },
+            cancellationToken: ct);
+        Assert.True(badDates.IsError);
+        Assert.Contains("issueDateFrom kan ikke være etter issueDateTo", TextContent(badDates));
+
+        var previewWithoutLogin = await client.CallToolAsync(
+            "preview_invoice_draft",
+            new Dictionary<string, object?>
+            {
+                ["customerId"] = 50L,
+                ["lines"] = new[]
+                {
+                    new Dictionary<string, object?>
+                    {
+                        ["description"] = "Deltakeravgift",
+                        ["quantity"] = 1m,
+                        ["unitPriceKr"] = 700m,
+                        ["incomeAccount"] = "3907"
+                    }
+                }
+            },
+            cancellationToken: ct);
+        Assert.True(previewWithoutLogin.IsError);
+        Assert.Contains("Ikke koblet til Fiken", TextContent(previewWithoutLogin));
+    }
+
+    private static string TextContent(CallToolResult result) =>
+        string.Join(" ", result.Content.OfType<TextContentBlock>().Select(c => c.Text));
 
     public void Dispose()
     {

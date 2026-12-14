@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using FikenHjelper.Core.Config;
 using FikenHjelper.Core.Fiken;
 using FikenHjelper.Mcp.Safety;
@@ -16,7 +17,7 @@ public sealed class ContextTools(
     McpSettings mcpSettings)
 {
     [McpServerTool(Name = "get_fiken_context", Title = "Fiken-foretak og status", ReadOnly = true, Idempotent = true, OpenWorld = true)]
-    [Description("Viser hvilket Fiken-foretak serveren bruker, om det er et testforetak, om kjøpsutkast kan opprettes, og MVA-typen som brukes på kjøpsutkast. Kall dette først i en ny samtale.")]
+    [Description("Viser hvilket Fiken-foretak serveren bruker, om det er et testforetak, om kjøps- og salgsfakturautkast kan opprettes, og MVA-typene som brukes på utkast. Kall dette først i en ny samtale.")]
     public Task<object> GetFikenContext(CancellationToken ct) => ToolSupport.Run<object>(async () =>
     {
         var company = await context.GetActiveCompanyAsync(ct);
@@ -28,14 +29,16 @@ public sealed class ContextTools(
             auth = settings.HasFikenOAuthTokens ? "OAuth2" : "API-nøkkel",
             companyOverriddenForMcp = !string.IsNullOrWhiteSpace(mcpSettings.CompanySlug),
             purchaseDraftsAllowed = decision.Allowed,
+            invoiceDraftsAllowed = decision.Allowed,
             writePolicy = decision.Reason,
             purchaseVatType = mcpSettings.PurchaseVatType,
+            invoiceVatType = mcpSettings.InvoiceVatType,
             localFileUploadDirectories = mcpSettings.ParsedAllowedUploadDirectories.Count > 0
                 ? mcpSettings.ParsedAllowedUploadDirectories
                 : null,
             notes = new[]
             {
-                "Verktøyene oppretter aldri bokførte eller betalte kjøp, bare kjøpsutkast som må kontrolleres og bokføres i Fiken.",
+                "Verktøyene oppretter aldri bokførte, betalte eller sendte bilag/fakturaer, bare kjøps- og salgsfakturautkast som må kontrolleres og fullføres i Fiken.",
                 "Budsjett- og regnskapstall: inntekt positiv, kostnad negativ (samme regel som budsjettrapporten i Fase 3, verifisert mot ekte Fiken-data)."
             }
         };
@@ -91,6 +94,52 @@ public sealed class ContextTools(
         return suppliers
             .Take(25)
             .Select(s => new { s.ContactId, s.Name, s.OrganizationNumber, s.Email })
+            .ToList();
+    });
+
+    [McpServerTool(Name = "find_customers", Title = "Finn kunde", ReadOnly = true, Idempotent = true, OpenWorld = true)]
+    [Description("Søker etter aktive kunder (kontakter merket som kunde) på navn, kundenummer eller organisasjonsnummer.")]
+    public Task<object> FindCustomers(
+        [Description("Del av navnet, kundenummeret eller organisasjonsnummeret (9 siffer).")] string query,
+        CancellationToken ct = default) => ToolSupport.Run<object>(async () =>
+    {
+        var slug = await context.GetCompanySlugAsync(ct);
+        var trimmed = (query ?? string.Empty).Trim();
+        if (trimmed.Length < 2)
+        {
+            throw new ArgumentException("Oppgi minst to tegn.");
+        }
+
+        var customers = await lookups.GetCustomersAsync(slug, ct);
+        var digits = new string(trimmed.Where(char.IsDigit).ToArray());
+        var isCustomerNumber = int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var customerNumber);
+
+        IEnumerable<FikenContact> matches;
+        if (digits.Length == 9)
+        {
+            matches = customers.Where(c =>
+                string.Equals(new string((c.OrganizationNumber ?? string.Empty).Where(char.IsDigit).ToArray()), digits, StringComparison.Ordinal));
+        }
+        else
+        {
+            matches = customers.Where(c =>
+                c.Name.Contains(trimmed, StringComparison.CurrentCultureIgnoreCase)
+                || (isCustomerNumber && c.CustomerNumber == customerNumber));
+        }
+
+        return matches
+            .OrderByDescending(c => string.Equals(c.Name.Trim(), trimmed, StringComparison.CurrentCultureIgnoreCase))
+            .ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Take(25)
+            .Select(c => new
+            {
+                c.ContactId,
+                c.Name,
+                c.OrganizationNumber,
+                c.Email,
+                c.CustomerNumber,
+                c.DaysUntilInvoicingDueDate
+            })
             .ToList();
     });
 }
