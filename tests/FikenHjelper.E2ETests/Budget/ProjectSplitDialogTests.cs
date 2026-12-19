@@ -210,11 +210,11 @@ public sealed class ProjectSplitDialogTests(PlaywrightFixture fixture) : E2ETest
         await picker.FillAsync("mat");
 
         // Å skrive i søkefeltet skal bare filtrere, ikke legge til første treff automatisk.
-        await Assertions.Expect(rows).ToHaveCountAsync(2);
         var popover = p.Locator(".mud-popover-open");
         await Assertions.Expect(popover).ToContainTextAsync("Materialer");
         await Assertions.Expect(popover).Not.ToContainTextAsync(BudgetTestData.Kurs);
         await Assertions.Expect(popover).Not.ToContainTextAsync("Utstyr");
+        await Assertions.Expect(rows).ToHaveCountAsync(2);
 
         // Eksplisitt valg legger posten til i tabellen og tømmer søkefeltet.
         await popover.GetByText("Materialer", new() { Exact = true }).ClickAsync();
@@ -228,5 +228,6 @@ public sealed class ProjectSplitDialogTests(PlaywrightFixture fixture) : E2ETest
         await Assertions.Expect(popover).ToContainTextAsync("Ingen treff");
         await Assertions.Expect(popover).Not.ToContainTextAsync("Materialer");
         await Assertions.Expect(rows).ToHaveCountAsync(3);
+        await page.AssertNoErrorsAsync();
     }
 }

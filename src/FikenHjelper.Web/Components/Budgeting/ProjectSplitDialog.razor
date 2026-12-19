@@ -80,7 +80,7 @@
                                  ToStringFunc="@(l => l?.Name ?? string.Empty)"
                                  Variant="Variant.Outlined" Margin="Margin.Dense" Dense
                                  Style="min-width: 16rem" MaxItems="null" DebounceInterval="0"
-                                 ResetValueOnEmptyText Clearable Disabled="@(AvailableLines.Count == 0)">
+                                 Clearable Disabled="@(AvailableLines.Count == 0)">
                     <NoItemsTemplate>
                         <MudText Typo="Typo.body2" Class="pa-2">Ingen treff</MudText>
                     </NoItemsTemplate>
