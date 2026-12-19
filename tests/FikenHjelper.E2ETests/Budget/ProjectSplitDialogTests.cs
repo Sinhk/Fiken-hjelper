@@ -1,3 +1,4 @@
+using FikenHjelper.Core.Budgeting;
 using FikenHjelper.Core.Text;
 using FikenHjelper.E2ETests.Infrastructure;
 using Microsoft.Playwright;
@@ -13,9 +14,9 @@ public sealed class ProjectSplitDialogTests(PlaywrightFixture fixture) : E2ETest
     private static int Year => DateTime.Today.Year;
 
     /// <summary>Åpner fordelingsdialogen for Sommerleir (koblet til to poster) på fanen «Prosjekter → poster».</summary>
-    private async Task<(E2EPage Page, ILocator Dialog)> OpenDialogAsync()
+    private async Task<(E2EPage Page, ILocator Dialog)> OpenDialogAsync(BudgetData? data = null)
     {
-        await Fixture.App.SeedBudgetsAsync(BudgetTestData.Create());
+        await Fixture.App.SeedBudgetsAsync(data ?? BudgetTestData.Create());
         var page = await Fixture.NewPageAsync();
         try
         {
@@ -188,5 +189,44 @@ public sealed class ProjectSplitDialogTests(PlaywrightFixture fixture) : E2ETest
         await Assertions.Expect(Share(dialog, Inntekt)).ToHaveValueAsync("50");
         await Assertions.Expect(Apply(dialog)).ToBeEnabledAsync();
         await Assertions.Expect(dialog.GetByText(DecimalInput.InvalidMessage)).ToBeHiddenAsync();
+    }
+
+    [Fact]
+    public async Task Legg_til_post_filtrerer_uten_a_legge_til_for_eksplisitt_valg()
+    {
+        var data = BudgetTestData.Create();
+        data.FindYear(Year)!.Lines.Add(new BudgetLine { Name = "Materialer", Amount = -5_000 });
+        data.FindYear(Year)!.Lines.Add(new BudgetLine { Name = "Utstyr", Amount = -3_000 });
+
+        var (page, dialog) = await OpenDialogAsync(data);
+        await using var _ = page;
+        var p = page.Page;
+
+        var rows = dialog.Locator("tbody > tr");
+        await Assertions.Expect(rows).ToHaveCountAsync(2);
+
+        var picker = dialog.GetByLabel("Legg til post");
+        await picker.ClickAsync();
+        await picker.FillAsync("mat");
+
+        // Å skrive i søkefeltet skal bare filtrere, ikke legge til første treff automatisk.
+        await Assertions.Expect(rows).ToHaveCountAsync(2);
+        var popover = p.Locator(".mud-popover-open");
+        await Assertions.Expect(popover).ToContainTextAsync("Materialer");
+        await Assertions.Expect(popover).Not.ToContainTextAsync(BudgetTestData.Kurs);
+        await Assertions.Expect(popover).Not.ToContainTextAsync("Utstyr");
+
+        // Eksplisitt valg legger posten til i tabellen og tømmer søkefeltet.
+        await popover.GetByText("Materialer", new() { Exact = true }).ClickAsync();
+        await Assertions.Expect(rows).ToHaveCountAsync(3);
+        await Assertions.Expect(Share(dialog, "Materialer")).ToBeVisibleAsync();
+        await Assertions.Expect(picker).ToHaveValueAsync("");
+
+        // Den valgte posten skal ikke lenger være tilgjengelig ved nytt søk.
+        await picker.ClickAsync();
+        await picker.FillAsync("mat");
+        await Assertions.Expect(popover).ToContainTextAsync("Ingen treff");
+        await Assertions.Expect(popover).Not.ToContainTextAsync("Materialer");
+        await Assertions.Expect(rows).ToHaveCountAsync(3);
     }
 }
