@@ -75,14 +75,16 @@
             }
 
             <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
-                <MudSelect T="BudgetLine" Value="null" ValueChanged="AddLine" Label="Legg til post" Dense
-                           Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 16rem"
-                           ToStringFunc="@(l => l?.Name ?? string.Empty)" Disabled="@(AvailableLines.Count == 0)">
-                    @foreach (var line in AvailableLines)
-                    {
-                        <MudSelectItem T="BudgetLine" Value="line">@line.Name</MudSelectItem>
-                    }
-                </MudSelect>
+                <MudAutocomplete T="BudgetLine" @key="linePickerVersion" Value="null" ValueChanged="AddLine"
+                                 Label="Legg til post" SearchFunc="SearchAvailableLines"
+                                 ToStringFunc="@(l => l?.Name ?? string.Empty)"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Dense
+                                 Style="min-width: 16rem" MaxItems="null" DebounceInterval="0"
+                                 Clearable Disabled="@(AvailableLines.Count == 0)">
+                    <NoItemsTemplate>
+                        <MudText Typo="Typo.body2" Class="pa-2">Ingen treff</MudText>
+                    </NoItemsTemplate>
+                </MudAutocomplete>
                 @if (rows.Count > 1)
                 {
                     <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="SplitEvenly">Fordel likt</MudButton>
@@ -119,6 +121,9 @@
     // Økes når verdiene settes utenfra («Fordel likt»), så feltene nullstiller ugyldig tekst og feilmelding.
     private int splitVersion;
 
+    // Økes når en post er lagt til, så søkefeltet tømmer både valgt verdi og synlig søketekst.
+    private int linePickerVersion;
+
     /// <summary>Én post i fordelingen. Resultatet fra dialogen er en liste av disse.</summary>
     public sealed class SplitRow(BudgetLine line, decimal? share)
     {
@@ -148,6 +153,17 @@
     // Ugyldig tekst i et felt (f.eks. «abc» eller 150) beholder forrige gyldige verdi i modellen, så den må blokkere i tillegg.
     private bool IsValid => ShareProblem is null && !inputErrors.HasErrors;
 
+    private Task<IEnumerable<BudgetLine>> SearchAvailableLines(string? value, CancellationToken _)
+    {
+        IEnumerable<BudgetLine> matches = AvailableLines;
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            matches = matches.Where(l => l.Name.Contains(value.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+
+        return Task.FromResult(matches);
+    }
+
     private void AddLine(BudgetLine? line)
     {
         if (line is null)
@@ -158,6 +174,7 @@
         // Ny post får det som mangler opp til 100 %, så to poster blir enkle å fylle ut.
         var rest = 100m - Total;
         rows.Add(new SplitRow(line, rows.Count == 0 ? 100m : rest > 0 ? rest : null));
+        linePickerVersion++;
     }
 
     private void SplitEvenly()
