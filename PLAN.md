@@ -30,6 +30,24 @@ FikenHjelper.slnx
   - Fase 3-sidene er bygget med MudBlazor. `SearchableSelect` og håndskrevne tabeller i Fase 1 kan byttes ut gradvis.
 - Grafer er ikke prioritert nå. Til årsmøtet lages presentasjonen fortsatt i Word/Google Docs, så eksporten må gi tall som er enkle å lime inn der.
 
+### Oppfølging etter global interaktivitet (#61)
+#61 flyttet MudBlazor-providerne og feilgrensen (`ErrorBoundary`) inn i `MainLayout` og ga 16 px tekst på alle sider, men punktene nedenfor ble avtalt og står igjen.
+
+- **E2E-test av feilgrensen (viktigst):** Testen skal bruke en feil som oppstår mens appen kjører, for eksempel fra den falske Fiken-klienten. Den skal sjekke at «Noe gikk galt» vises, at «Prøv igjen» virker, og at feilen forsvinner ved navigasjon til en annen side.
+- **E2E-tester for providerne:**
+  - slettesnackbaren på `/tilskudd`
+  - at dialogen lukkes når man trykker Tilbake
+  - navigasjon fram og tilbake mellom sider med og uten MudBlazor
+- **BudgetSetup:** Synlige «Angre»-snackbarer bør fjernes når endringene forkastes (`discardGeneration++`).
+- **Småting som fantes fra før:**
+  - Den grønne bakgrunnen i sidemenyen slutter ved bunnen av vinduet på lange sider.
+  - `GrantEdit` og `QualityCheck` har ubrukte `@using`.
+- **Bevisst droppet, så det ikke foreslås på nytt:**
+  - Automatisk pause av kretsen og `RequestCircuitPauseAsync`.
+  - `CloseAfterNavigation` og `ClearAfterNavigation` på snackbarer. BudgetSetup bruker `?year=`, og endringer i query-strengen ville også lukket dem.
+  - `prerender:false`.
+  - `[PersistentState]` foreløpig.
+
 ---
 
 ## Fase 1 – Arrangementsfakturering via Min speiding API *(Implementert)*
@@ -82,6 +100,7 @@ FikenHjelper.slnx
   - Aggregere faktisk regnskap per prosjekt og konto tilbake til hver budsjettpost.
 - **Kontroll mot feilføringer:**
   - Egen varselliste for **ufordelte bilag** (bokføringer på relevante resultatkonti uten prosjekt) og **prosjekter i Fiken som ikke er koblet til noen budsjettpost** – så ingenting faller mellom stolene før styremøte eller kretsting.
+  - *Senere utvidelse i appen:* Detektering og oppfølging av **forfalte ubetalte salg/kjøp** og **posteringer på prosjekter etter sluttdato** (samme kontroller som i MCP-en) direkte i web-UI-et med enkel oppfølgingsliste.
 - **Visning og eksport:**
   - Oversiktlig rapporttabell i Blazor UI med budsjett, hittil i år, avvik i kr og %, samt drill-down ned til enkeltbilag per budsjettpost.
   - Eksport til ferdig formatert **Excel-fil (`.xlsx`)** med tre faner: *Budsjettoversikt*, *Kontroll (ufordelte/ukoblede)* og *Bilagsdetaljer*.
@@ -124,6 +143,7 @@ FikenHjelper.slnx
   - `get_budget_status` / `explain_project_variance`: Hente tall fra Fase 3 slik at AI-en kan forklare avvik og skrive korte oppsummeringer til styremøtet.
   - `find_accounting_anomalies`: Finne bilag uten prosjektkode, ubetalte fakturaer eller manglende vedlegg.
   - `get_grant_status` *(lagt til i Fase 7)*: Status for søknader og tilskudd (bare lesing).
+  - `get_bank_reconciliation` og `reconcile_bank_statement`: Bankavstemming (kun lesing) – banksaldo (`GET /bankBalances`) mot bokført saldo på `1920:*` (`GET /accountBalances`) med siste bokførte bevegelse per konto, samt lesing av lokal nettbank-kontoutskrift (`.csv`/`.xlsx`) for å finne uførete banktransaksjoner og foreslå match mot åpne salgsfakturaer, salg og kjøp.
 
 **Status for første versjon:**
 - **Serveren:**
@@ -144,10 +164,17 @@ FikenHjelper.slnx
 - **Analyse:**
   - `ProjectVarianceExplainer` og `AnomalyFinder` bruker Fase 3-hjelperne `BudgetReportBuilder.TryGetResultAmount` og `PrimaryProjectId`, så fortegnet finnes ett sted.
   - Fortegnsregelen er verifisert mot ekte Fiken-data i Fase 3-tråden (2025 stemmer på øret).
+- **Kjøpsutkast og prosjekt (verifisert mot testforetak 07.12.2026, PR #45):**
+  - Fiken API v2 (`POST`/`PUT /purchases/drafts`) ignorerer `lines[].projectId` når toppnivå `projectId` mangler (selv om OpenAPI-specen dokumenterer begge) og avviser spesialverdier som `-1`/`0` med `404`.
+  - Appen sender derfor toppnivå `projectId` når alle linjer deler prosjekt, og oppretter utkast uten prosjekt med tydelig advarsel når linjene har ulike prosjekter (slik at fordeling per linje gjøres i Fiken). `list_purchase_drafts` leser både toppnivå `project` og `lines[].project`.
 - **Gjenstår:**
-  - Test hele flyten mot testforetak på Windows-maskinen. Kontroller MVA-type (`NONE`, netto = brutto) på kjøpsutkast, og at vedlegg via `?inboxDocumentId=` fungerer uten filinnhold.
+  - **Oppdatere eksisterende kjøpsutkast:** Mulighet til å oppdatere et eksisterende kjøpsutkast i Fiken (`PUT /companies/{slug}/purchases/drafts/{draftId}`, med forhåndsvisning og bekreftelse på samme måte som ved opprettelse), slik at linjer, konto, prosjekt, leverandør og datoer kan endres på et utkast uten å måtte slette det og opprette på nytt.
+  - Test hele flyten mot testforetak på Windows-maskinen. Kontroller MVA-type (`NONE`, netto = brutto) på kjøpsutkast, og fiks vedleggsopplasting: test mot Fiken 30.11.2026 viste at `POST .../purchases/drafts/{draftId}/attachments?inboxDocumentId=...` uten body gir `HTTP 415 Content-Type 'null' is not supported` (Fiken krever trolig `multipart/form-data` eller eksplisitt `Content-Type` / filinnhold).
+  - **Støtte flere vedlegg på samme kjøpsutkast:** Et bilag består ofte av flere innboksvedlegg (f.eks. flere flybilletter + kursfakturaer til én samlet refusjon). `preview_purchase_draft` / `create_purchase_draft` bør støtte en liste av vedlegg (`inboxDocumentIds` / `ehfDocumentId`) som lastes opp/knyttes én etter én i etterkant etter at utkastet er opprettet, i tillegg til `attach_document_to_purchase_draft` for å legge til flere vedlegg på et eksisterende utkast.
   - EHF-stien er bare testet med falske data, fordi testforetak trolig ikke kan motta EHF.
   - Kreditnotaer og opprettelse av nye leverandører støttes ikke (bevisst).
+  - **Kontrollere oppgjør, motregning og balanse-/reskontroposteringer:** Leseverktøy i MCP-en for å inspisere enkeltbilag med alle posteringslinjer (inkludert `1500`/`2400`/`1920`), betalinger og motregning mellom salg og kjøp på samme kontakt (f.eks. når en speidergruppe både får arrangørutbetaling og deltagerfaktura), slik at man kan verifisere at motregning og bankavstemming er ført riktig i Fiken.
+  - **Foretak uten prosjektmodul (lav prioritet):** Håndtere `HTTP 402` fra `GET /projects` som tom prosjektliste i `preview_purchase_draft` og `suggest_accounting_and_projects`, så verktøyene kan brukes også på Fiken-foretak uten aktivert prosjektmodul (ikke nødvendig for kretsen).
   - HTTP-transport kommer i Fase 5.
 
 ---
@@ -177,9 +204,15 @@ FikenHjelper.slnx
 **Mål:** Små verktøy som sparer kassereren tid før styremøter, årsoppgjør og tilskuddssøknader, uten å gjøre det samme som Fase 2–5.
 
 **Funn i Fiken API v2 som styrer prioriteringen:**
-- API-et har ingen kontoutskrift eller banktransaksjoner, bare saldo per bankkonto (`GET /bankBalances`). Bankavstemming må bygge på eksportfiler.
+- API-et har ingen kontoutskrift eller banktransaksjoner, bare saldo per bankkonto (`GET /bankBalances`) og bokført saldo per konto (`GET /accountBalances`) – verifisert på nytt mot `https://api.fiken.no/api/v2/docs/swagger.yaml` 30.12.2026. Bankavstemming på transaksjonsnivå må derfor bygge på eksportfiler (støttet i MCP via `reconcile_bank_statement`).
 - Betaling på salg (`POST /sales/{id}/payments`) føres direkte og er ikke et utkast. Avstemming kan derfor bare lage en rapport med forslag.
 - Åpne fakturaer, salg og kjøp (`invoices?settled=false`, `sales?settled=false`, `purchases?paid=false`) og ubrukte bilag i innboksen (`inbox?status=unused`) kan hentes bare med lesekall.
+
+**Nyttige muligheter og avvik i Fiken API v2 (gjennomgang av `swagger.yaml` 07.12.2026):**
+- **`Idempotency-Key`-header:** Støttes på alle `POST`-kall (unntatt `/products/salesReport`); nøkkel lagres i 1 år per foretak/API-klient og gir opprinnelig `201` + `Location` + `Idempotent-Replayed: true` ved retry etter timeout/nettverksfeil. Aktuelt å legge inn i `FikenClient` for `POST /purchases/drafts`, vedlegg og `POST /invoices/drafts` for å unngå duplikater ved timeout.
+- **`X-Request-ID`-header (UUID):** Anbefales av Fiken på alle kall for enklere feilsøking og support.
+- **Spec-avvik på kjøpsutkast:** OpenAPI-specen dokumenterer `lines[].projectId` på `draftRequest`, men både `POST` og `PUT /purchases/drafts` ignorerer det uten toppnivå `projectId` (kan meldes til `api@fiken.no`).
+- **Ubrukte endepunkter og filtre for videre utvidelser:** `GET /accountBalances` og `GET /bankBalances` (saldo per dato uten å bla gjennom alle posteringer, nyttig i kvalitetssjekken), `GET /purchases/{purchaseId}/accruals` (periodiseringer), `GET /contacts/{contactId}/attachments` (vedlegg på kontakter), samt `status=deleted` og `sortBy=issueDate asc|desc` på `GET /ehf`.
 
 **Prioritert rekkefølge:**
 1. **Kvalitetssjekk før styremøte og årsoppgjør** *(først, størrelse S)*

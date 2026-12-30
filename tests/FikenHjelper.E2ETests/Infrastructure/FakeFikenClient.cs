@@ -38,6 +38,8 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
             Accounts.Clear();
             IncomeAccounts.Clear();
             BankAccounts.Clear();
+            BankBalances.Clear();
+            AccountBalances.Clear();
             Customers.Clear();
             Suppliers.Clear();
             JournalEntries.Clear();
@@ -66,6 +68,8 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
     public List<FikenAccount> Accounts { get; } = [];
     public List<FikenAccount> IncomeAccounts { get; } = [];
     public List<FikenBankAccount> BankAccounts { get; } = [];
+    public List<FikenBankBalance> BankBalances { get; } = [];
+    public List<FikenAccountBalance> AccountBalances { get; } = [];
     public List<FikenContact> Customers { get; } = [];
     public List<FikenContact> Suppliers { get; } = [];
     public List<FikenJournalEntry> JournalEntries { get; } = [];
@@ -167,6 +171,52 @@ public sealed class FakeFikenClient : IFikenClient, IFikenPurchasingClient
         ValidateSlug(companySlug);
         Record(nameof(GetBankAccountsAsync));
         return Task.FromResult<IReadOnlyList<FikenBankAccount>>(BankAccounts.Where(b => !b.Inactive).ToArray());
+    }
+
+    public Task<IReadOnlyList<FikenBankBalance>> GetBankBalancesAsync(string companySlug, DateOnly? date = null, CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        Record(nameof(GetBankBalancesAsync));
+        IReadOnlyList<FikenBankBalance> result = BankBalances
+            .Where(b => date is null
+                || !DateOnly.TryParse(b.Date, CultureInfo.InvariantCulture, out var d)
+                || d <= date.Value)
+            .ToArray();
+        return Task.FromResult(result);
+    }
+
+    public Task<IReadOnlyList<FikenAccountBalance>> GetAccountBalancesAsync(
+        string companySlug,
+        DateOnly date,
+        long? fromAccount = null,
+        long? toAccount = null,
+        CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        Record(nameof(GetAccountBalancesAsync));
+        IReadOnlyList<FikenAccountBalance> result = AccountBalances
+            .Where(a =>
+            {
+                var main = a.Code.Split(':')[0];
+                if (!long.TryParse(main, CultureInfo.InvariantCulture, out var codeNum))
+                {
+                    return true;
+                }
+
+                if (fromAccount is { } from && codeNum < from)
+                {
+                    return false;
+                }
+
+                if (toAccount is { } to && codeNum > to)
+                {
+                    return false;
+                }
+
+                return true;
+            })
+            .ToArray();
+        return Task.FromResult(result);
     }
 
     public Task<IReadOnlyList<FikenInvoiceDraftSummary>> GetInvoiceDraftsAsync(string companySlug, CancellationToken ct = default)

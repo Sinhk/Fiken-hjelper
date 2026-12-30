@@ -43,6 +43,7 @@ builder.Services
     .WithTools<BudgetTools>(ToolSupport.JsonOptions)
     .WithTools<AnomalyTools>(ToolSupport.JsonOptions)
     .WithTools<LedgerTools>(ToolSupport.JsonOptions)
+    .WithTools<BankTools>(ToolSupport.JsonOptions)
     .WithTools<GrantTools>(ToolSupport.JsonOptions)
     .WithPrompts<FikenPrompts>(ToolSupport.JsonOptions);
 

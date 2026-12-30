@@ -50,7 +50,23 @@ public sealed record FikenBankAccount(
     [property: JsonPropertyName("accountCode")] string? AccountCode,
     [property: JsonPropertyName("bankAccountNumber")] string? BankAccountNumber,
     [property: JsonPropertyName("type")] string? Type,
-    [property: JsonPropertyName("inactive")] bool Inactive);
+    [property: JsonPropertyName("inactive")] bool Inactive,
+    [property: JsonPropertyName("reconciledBalance")] long? ReconciledBalance = null,
+    [property: JsonPropertyName("reconciledDate")] string? ReconciledDate = null);
+
+/// <summary>Banksaldo fra <c>GET /bankBalances</c>. Beløp i øre.</summary>
+public sealed record FikenBankBalance(
+    [property: JsonPropertyName("source")] string? Source,
+    [property: JsonPropertyName("bankAccountId")] long? BankAccountId,
+    [property: JsonPropertyName("bankAccountCode")] string? BankAccountCode,
+    [property: JsonPropertyName("date")] string? Date,
+    [property: JsonPropertyName("amount")] long? Amount);
+
+/// <summary>Bokført kontosaldo per dato fra <c>GET /accountBalances</c>. Beløp i øre.</summary>
+public sealed record FikenAccountBalance(
+    [property: JsonPropertyName("code")] string Code,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("balance")] long Balance);
 
 public sealed record FikenInvoiceDraftLineRequest(
     [property: JsonPropertyName("description")] string? Description,

@@ -336,6 +336,63 @@ public sealed class FikenClientTests
         Assert.Equal(1, maxObservedActive);
         Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
     }
+
+    [Fact]
+    public async Task GetBankBalancesAndAccountBalancesAndBankAccounts_SendExpectedQueriesAndDeserialize()
+    {
+        var seenUrls = new List<string>();
+        var handler = new StubHttpHandler((req, _) =>
+        {
+            seenUrls.Add(req.RequestUri!.PathAndQuery);
+            var path = req.RequestUri.AbsolutePath;
+            var body = path switch
+            {
+                "/api/v2/companies/test-krets/bankAccounts" =>
+                    """[{"bankAccountId":10,"name":"Driftskonto","accountCode":"1920:10001","bankAccountNumber":"90001234567","type":"normal","inactive":false,"reconciledBalance":125050,"reconciledDate":"2026-05-31"}]""",
+                "/api/v2/companies/test-krets/bankBalances" =>
+                    """[{"source":"BANK","bankAccountId":10,"bankAccountCode":"1920:10001","date":"2026-06-30","amount":150075}]""",
+                "/api/v2/companies/test-krets/accountBalances" =>
+                    """[{"code":"1920:10001","name":"Driftskonto","balance":149075}]""",
+                _ => "[]"
+            };
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri(FikenClient.DefaultBaseAddress) };
+        var store = new LocalConfigStore(
+            new AppSettingsDefaults(FikenApiToken: "test-token-123"),
+            Path.Combine(Path.GetTempPath(), "fh-test-" + Guid.NewGuid().ToString("N")));
+
+        var client = new FikenClient(http, store);
+        var ct = TestContext.Current.CancellationToken;
+
+        var bankAccounts = await client.GetBankAccountsAsync("test-krets", ct);
+        var bankBalances = await client.GetBankBalancesAsync("test-krets", new DateOnly(2026, 6, 30), ct);
+        var accountBalances = await client.GetAccountBalancesAsync("test-krets", new DateOnly(2026, 6, 30), fromAccount: 1900, toAccount: 1999, ct);
+
+        var bankAccount = Assert.Single(bankAccounts);
+        Assert.Equal(125050, bankAccount.ReconciledBalance);
+        Assert.Equal("2026-05-31", bankAccount.ReconciledDate);
+
+        var bankBalance = Assert.Single(bankBalances);
+        Assert.Equal("BANK", bankBalance.Source);
+        Assert.Equal(10, bankBalance.BankAccountId);
+        Assert.Equal("1920:10001", bankBalance.BankAccountCode);
+        Assert.Equal("2026-06-30", bankBalance.Date);
+        Assert.Equal(150075, bankBalance.Amount);
+
+        var accountBalance = Assert.Single(accountBalances);
+        Assert.Equal("1920:10001", accountBalance.Code);
+        Assert.Equal("Driftskonto", accountBalance.Name);
+        Assert.Equal(149075, accountBalance.Balance);
+
+        Assert.Contains(seenUrls, u => u.StartsWith("/api/v2/companies/test-krets/bankBalances?date=2026-06-30&page=0", StringComparison.Ordinal));
+        Assert.Contains(seenUrls, u => u.StartsWith("/api/v2/companies/test-krets/accountBalances?date=2026-06-30&fromAccount=1900&toAccount=1999&page=0", StringComparison.Ordinal));
+    }
 }
 
 internal sealed class StubHttpHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder)
