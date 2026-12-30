@@ -30,6 +30,7 @@ internal sealed class LocalFilePolicy(McpSettings settings, ILocalConfigStore co
     public bool TryValidateAndReadFile(
         string rawPath,
         string actionVerb,
+        string supportedFormatsHint,
         Func<string, string?> resolveExtension,
         Func<ReadOnlySpan<byte>, string, string, string?> validateContent,
         out string? fullPath,
@@ -103,9 +104,10 @@ internal sealed class LocalFilePolicy(McpSettings settings, ILocalConfigStore co
             var resolvedType = resolveExtension(extension);
             if (resolvedType is null)
             {
-                error = string.IsNullOrEmpty(extension)
+                var extensionError = string.IsNullOrEmpty(extension)
                     ? $"Filen «{Path.GetFileName(candidatePath)}» mangler filendelse."
                     : $"Filtypen «{extension}» støttes ikke for «{Path.GetFileName(candidatePath)}».";
+                error = $"{extensionError} {supportedFormatsHint}";
                 return false;
             }
 

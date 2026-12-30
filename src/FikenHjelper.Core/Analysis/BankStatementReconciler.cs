@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using FikenHjelper.Core.Fiken;
+using FikenHjelper.Core.QualityCheck;
 using Raffinert.FuzzySharp;
 
 namespace FikenHjelper.Core.Analysis;
@@ -37,61 +38,21 @@ public static class BankStatementReconciler
         var normalizedAccountCode = accountCode.Trim();
         var ledgerMovements = ExtractLedgerMovements(journalEntries, normalizedAccountCode);
 
-        // 1-til-1 matching på eksakt beløp i øre + dato innen toleranse, sortert etter minste datoavstand og best tekstlikhet.
-        var pairs = new List<(int StatementIndex, int LedgerIndex, int DateDiff, int TextScore)>();
-        for (var si = 0; si < statement.Transactions.Count; si++)
-        {
-            var tx = statement.Transactions[si];
-            for (var li = 0; li < ledgerMovements.Count; li++)
-            {
-                var lm = ledgerMovements[li];
-                if (tx.AmountOre != lm.AmountOre)
-                {
-                    continue;
-                }
-
-                var dateDiff = Math.Abs(tx.Date.DayNumber - lm.Date.DayNumber);
-                if (dateDiff > tolerance)
-                {
-                    continue;
-                }
-
-                var textScore = ComputeTextSimilarity(tx, lm.Description);
-                pairs.Add((si, li, dateDiff, textScore));
-            }
-        }
-
-        pairs.Sort((a, b) =>
-        {
-            var c = a.DateDiff.CompareTo(b.DateDiff);
-            if (c != 0)
-            {
-                return c;
-            }
-
-            c = b.TextScore.CompareTo(a.TextScore);
-            if (c != 0)
-            {
-                return c;
-            }
-
-            c = a.StatementIndex.CompareTo(b.StatementIndex);
-            return c != 0 ? c : a.LedgerIndex.CompareTo(b.LedgerIndex);
-        });
-
+        // 1-til-1 matching på eksakt beløp i øre + dato innen toleranse: flest mulig par, deretter minst
+        // samlet datoavstand, deretter best tekstlikhet.
         var matchedStatementIndices = new HashSet<int>();
         var matchedLedgerIndices = new HashSet<int>();
         var matched = new List<MatchedBankTransaction>();
 
-        foreach (var (si, li, dateDiff, _) in pairs)
+        foreach (var (si, li) in BankTransactionMatcher.Match(
+            statement.Transactions,
+            ledgerMovements,
+            tolerance,
+            (tx, lm) => ComputeTextSimilarity(tx, lm.Description)))
         {
-            if (matchedStatementIndices.Contains(si) || matchedLedgerIndices.Contains(li))
-            {
-                continue;
-            }
-
             matchedStatementIndices.Add(si);
             matchedLedgerIndices.Add(li);
+            var dateDiff = Math.Abs(statement.Transactions[si].Date.DayNumber - ledgerMovements[li].Date.DayNumber);
             matched.Add(new MatchedBankTransaction(statement.Transactions[si], ledgerMovements[li], dateDiff));
         }
 
@@ -240,20 +201,20 @@ public static class BankStatementReconciler
         var candidates = new List<OpenCandidate>();
         var coveredSaleIds = new HashSet<long>();
 
-        foreach (var inv in unsettledInvoices)
+        foreach (var (inv, sale) in QualityCheckRules.MatchInvoicesToSales(unsettledInvoices, unsettledSales))
         {
-            if (inv.Sale is { Deleted: true } || inv.Sale is { Settled: true } || inv.Sale is { WriteOff: true })
+            if (sale is { Deleted: true } or { Settled: true } or { WriteOff: true })
             {
                 continue;
             }
 
-            var outstandingOre = inv.Sale?.OutstandingBalance ?? inv.GrossInNok ?? inv.Gross ?? 0;
+            var outstandingOre = sale?.OutstandingBalance ?? inv.GrossInNok ?? inv.Gross ?? 0;
             if (outstandingOre <= 0)
             {
                 continue;
             }
 
-            if (inv.Sale is { SaleId: > 0 } sale)
+            if (sale is { SaleId: > 0 })
             {
                 coveredSaleIds.Add(sale.SaleId);
             }
@@ -262,13 +223,13 @@ public static class BankStatementReconciler
                 Kind: "salgsfaktura",
                 IsIncoming: true,
                 Id: inv.InvoiceId,
-                SecondaryId: inv.Sale?.SaleId,
+                SecondaryId: sale?.SaleId,
                 DocumentNumber: inv.InvoiceNumber?.ToString(CultureInfo.InvariantCulture),
                 ContactName: inv.Customer?.Name,
                 Date: inv.IssueDate,
                 DueDate: inv.DueDate,
                 OutstandingOre: outstandingOre,
-                Kid: inv.Kid ?? inv.Sale?.Kid,
+                Kid: inv.Kid ?? sale?.Kid,
                 OrderReference: inv.OrderReference,
                 ExtraText: inv.InvoiceText));
         }

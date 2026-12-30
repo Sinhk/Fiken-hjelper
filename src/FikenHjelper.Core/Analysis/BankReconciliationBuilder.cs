@@ -36,6 +36,7 @@ public sealed record BankReconciliationReport(
     int ReconciledCount,
     int DiscrepancyCount,
     int MissingBankBalanceCount,
+    int DifferentBalanceDateCount,
     decimal? TotalBankBalanceKr,
     decimal? TotalLedgerBalanceKr,
     decimal? TotalDifferenceKr,
@@ -50,6 +51,10 @@ public static class BankReconciliationBuilder
     public const string StatusReconciled = "avstemt";
     public const string StatusReconciledStaleBalance = "avstemt_eldre_banksaldo";
     public const string StatusDiscrepancy = "differanse";
+    /// <summary>
+    /// Saldoene er ulike, men gjelder forskjellige datoer, så forskjellen kan skyldes bevegelser i mellomtiden.
+    /// </summary>
+    public const string StatusDifferentBalanceDate = "ulik_saldodato";
     public const string StatusMissingBankBalance = "mangler_banksaldo";
     public const string StatusMissingLedgerBalance = "mangler_bokfort_saldo";
 
@@ -163,6 +168,12 @@ public static class BankReconciliationBuilder
             warnings.Add($"{discrepancies.Count} bankkonto(er) har uavstemt differanse mellom banksaldo og bokført saldo per {asOfDate:yyyy-MM-dd}.");
         }
 
+        var differentDate = items.Where(i => i.Status == StatusDifferentBalanceDate).ToList();
+        if (differentDate.Count > 0)
+        {
+            warnings.Add($"{differentDate.Count} bankkonto(er) har banksaldo fra en annen dato enn {asOfDate:yyyy-MM-dd} og kan ikke avstemmes per denne datoen. Velg datoen banksaldoen gjelder for.");
+        }
+
         var missingBank = items.Where(i => i.Status == StatusMissingBankBalance).ToList();
         if (missingBank.Count > 0)
         {
@@ -171,7 +182,7 @@ public static class BankReconciliationBuilder
 
         var itemsWithBank = items.Where(i => i.BankBalanceKr.HasValue).ToList();
         var itemsWithLedger = items.Where(i => i.LedgerBalanceKr.HasValue).ToList();
-        var itemsWithDiff = items.Where(i => i.DifferenceKr.HasValue).ToList();
+        var itemsWithDiff = items.Where(i => i.DifferenceKr.HasValue && i.Status != StatusDifferentBalanceDate).ToList();
 
         return new BankReconciliationReport(
             asOfDate,
@@ -179,6 +190,7 @@ public static class BankReconciliationBuilder
             ReconciledCount: items.Count(i => i.Status is StatusReconciled or StatusReconciledStaleBalance),
             DiscrepancyCount: discrepancies.Count,
             MissingBankBalanceCount: missingBank.Count,
+            DifferentBalanceDateCount: differentDate.Count,
             TotalBankBalanceKr: itemsWithBank.Count > 0 ? itemsWithBank.Sum(i => i.BankBalanceKr!.Value) : null,
             TotalLedgerBalanceKr: itemsWithLedger.Count > 0 ? itemsWithLedger.Sum(i => i.LedgerBalanceKr!.Value) : null,
             TotalDifferenceKr: itemsWithDiff.Count > 0 ? itemsWithDiff.Sum(i => i.DifferenceKr!.Value) : null,
@@ -211,9 +223,15 @@ public static class BankReconciliationBuilder
         long? diffOre = bankOre.HasValue && ledgerOre.HasValue ? bankOre.Value - ledgerOre.Value : null;
 
         bool? bankBalanceMatchesDate = null;
+        var balancesComparable = true;
         if (bankBalance is not null && TryParseIsoDate(bankBalance.Date, out var bbDate))
         {
             bankBalanceMatchesDate = bbDate == asOfDate;
+
+            // En eldre banksaldo kan likevel sammenlignes når siste bokførte bevegelse ikke er nyere enn den:
+            // da var bokført saldo den samme på banksaldoens dato.
+            balancesComparable = bbDate == asOfDate
+                || (bbDate < asOfDate && lastMovement is not null && TryParseIsoDate(lastMovement.Date, out var lastDate) && lastDate <= bbDate);
             if (bbDate < asOfDate)
             {
                 notes.Add($"Banksaldoen i Fiken er fra {bbDate:yyyy-MM-dd} (eldre enn valgt dato {asOfDate:yyyy-MM-dd}).");
@@ -240,6 +258,11 @@ public static class BankReconciliationBuilder
         else if (diffOre == 0)
         {
             status = bankBalanceMatchesDate == false ? StatusReconciledStaleBalance : StatusReconciled;
+        }
+        else if (!balancesComparable)
+        {
+            status = StatusDifferentBalanceDate;
+            notes.Add($"Forskjellen på {diffOre!.Value / 100m:0.00} kr kan skyldes bevegelser mellom de to datoene. Kontroller per {bankBalance!.Date} for å avstemme.");
         }
         else
         {

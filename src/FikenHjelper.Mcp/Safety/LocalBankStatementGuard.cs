@@ -38,6 +38,7 @@ public sealed class LocalBankStatementGuard(McpSettings settings, ILocalConfigSt
         if (!_policy.TryValidateAndReadFile(
                 rawPath,
                 actionVerb: "leses",
+                supportedFormatsHint: "Støttede formater for kontoutskrift er CSV (.csv) og Excel (.xlsx).",
                 resolveExtension: ext => !string.IsNullOrEmpty(ext) && AllowedExtensions.TryGetValue(ext, out var ct) ? ct : null,
                 validateContent: (content, contentType, extension) => ValidateContent(content, contentType, Path.GetFileName(rawPath.Trim()), extension),
                 out var fullPath,
@@ -45,11 +46,6 @@ public sealed class LocalBankStatementGuard(McpSettings settings, ILocalConfigSt
                 out var bytes,
                 out error))
         {
-            if (error is not null && (error.Contains("mangler filendelse", StringComparison.Ordinal) || error.Contains("støttes ikke", StringComparison.Ordinal)))
-            {
-                error += " Støttede formater for kontoutskrift er CSV (.csv) og Excel (.xlsx).";
-            }
-
             return false;
         }
 

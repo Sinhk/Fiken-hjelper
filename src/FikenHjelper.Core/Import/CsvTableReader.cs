@@ -205,7 +205,7 @@ public static class CsvTableReader
     /// avsluttende «"» mangler i en fil der alle felt er sitert, slik at neste rad havner i feltet. «""» er et
     /// escapet anførselstegn. Uquotede felt med løse anførselstegn («12" panne») er ikke ødelagt.
     /// </summary>
-    private static bool HasBrokenQuoting(ReadOnlySpan<byte> raw)
+    internal static bool HasBrokenQuoting(ReadOnlySpan<byte> raw)
     {
         if (raw.IsEmpty || raw[0] != (byte)'"')
         {

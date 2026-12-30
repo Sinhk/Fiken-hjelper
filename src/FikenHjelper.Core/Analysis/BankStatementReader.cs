@@ -50,6 +50,10 @@ public static partial class BankStatementReader
         "beløp ut", "belop ut", "beløp (ut)", "debet", "debit", "ut (nok)", "ut nok"
     ];
 
+    private static readonly string[] InAmountTokens = ["innbetaling", "kredit", "credit"];
+
+    private static readonly string[] OutAmountTokens = ["utbetaling", "debet", "debit"];
+
     private static readonly string[] ExactCounterpartyHeaders =
     [
         "motpart", "navn", "mottaker", "avsender", "fra/til", "til/fra",
@@ -116,7 +120,7 @@ public static partial class BankStatementReader
         text = text.TrimStart('\uFEFF');
 
         var delimiter = DetectBankCsvDelimiter(text);
-        var rawRows = ReadCsvRows(text, delimiter);
+        var (rawRows, _) = ReadCsvRows(text, delimiter);
         if (rawRows.Count == 0)
         {
             throw new InvalidDataException("Kontoutskriften er tom.");
@@ -193,7 +197,8 @@ public static partial class BankStatementReader
                 {
                     var num = BudgetWorkbookImporter.ToAmount(val.GetNumber());
                     numbers[c - 1] = num;
-                    values[c - 1] = num.ToString("0.00", CultureInfo.InvariantCulture);
+                    // Uten faste desimaler, siden KID og referanser også kan være lagret som tall.
+                    values[c - 1] = num.ToString("0.##", CultureInfo.InvariantCulture);
                 }
                 else
                 {
@@ -301,6 +306,13 @@ public static partial class BankStatementReader
                 balanceOre));
         }
 
+        if (resolution.AmountIndex is null && (resolution.InAmountIndex is null || resolution.OutAmountIndex is null))
+        {
+            warnings.Add(resolution.OutAmountIndex is null
+                ? $"Fant bare kolonne for innbetalinger («{resolution.Detected.InAmountColumn}»), ikke for utbetalinger. Oppgi outAmountColumn hvis kontoutskriften har en slik kolonne."
+                : $"Fant bare kolonne for utbetalinger («{resolution.Detected.OutAmountColumn}»), ikke for innbetalinger. Oppgi inAmountColumn hvis kontoutskriften har en slik kolonne.");
+        }
+
         if (skippedUnparseableDate > 0)
         {
             warnings.Add($"{skippedUnparseableDate} rad(er) etter overskriften ble hoppet over fordi dato ikke kunne tolkes.");
@@ -397,8 +409,8 @@ public static partial class BankStatementReader
             }
 
             var hasAmount = FindBestHeader(normalized, ExactAmountHeaders, ["beløp", "belop", "amount"]) >= 0;
-            var hasIn = FindBestHeader(normalized, ExactInAmountHeaders, ["innbetaling", "kredit", "credit"]) >= 0;
-            var hasOut = FindBestHeader(normalized, ExactOutAmountHeaders, ["utbetaling", "debet", "debit"]) >= 0;
+            var hasIn = FindBestHeader(normalized, ExactInAmountHeaders, InAmountTokens) >= 0;
+            var hasOut = FindBestHeader(normalized, ExactOutAmountHeaders, OutAmountTokens) >= 0;
             if (hasAmount || (hasIn && hasOut))
             {
                 score += 20;
@@ -467,8 +479,8 @@ public static partial class BankStatementReader
 
         if (amountIdx is null && inIdx is null && outIdx is null)
         {
-            var autoIn = FindBestHeader(normalized, ExactInAmountHeaders, ["innbetaling", "kredit", "credit"], exclude: [dateIdx]);
-            var autoOut = FindBestHeader(normalized, ExactOutAmountHeaders, ["utbetaling", "debet", "debit"], exclude: [dateIdx, autoIn]);
+            var autoIn = FindBestHeader(normalized, ExactInAmountHeaders, InAmountTokens, exclude: [dateIdx]);
+            var autoOut = FindBestHeader(normalized, ExactOutAmountHeaders, OutAmountTokens, exclude: [dateIdx, autoIn]);
             var autoAmount = FindBestHeader(normalized, ExactAmountHeaders, ["beløp", "belop", "amount"], exclude: [dateIdx]);
 
             // Hvis både Inn og Ut finnes (veldig vanlig i norske nettbanker, f.eks. Romsdalsbanken/SpareBank 1/DNB),
@@ -487,6 +499,17 @@ public static partial class BankStatementReader
                 inIdx = autoIn >= 0 ? autoIn : null;
                 outIdx = autoOut >= 0 ? autoOut : null;
             }
+        }
+        else if (amountIdx is null && outIdx is null)
+        {
+            // Bare innkolonnen er oppgitt: finn utkolonnen selv, så utbetalingene ikke faller ut.
+            var autoOut = FindBestHeader(normalized, ExactOutAmountHeaders, OutAmountTokens, exclude: [dateIdx, inIdx!.Value]);
+            outIdx = autoOut >= 0 ? autoOut : null;
+        }
+        else if (amountIdx is null && inIdx is null)
+        {
+            var autoIn = FindBestHeader(normalized, ExactInAmountHeaders, InAmountTokens, exclude: [dateIdx, outIdx!.Value]);
+            inIdx = autoIn >= 0 ? autoIn : null;
         }
 
         if (amountIdx is null && inIdx is null && outIdx is null)
@@ -693,7 +716,9 @@ public static partial class BankStatementReader
             return false;
         }
 
-        var net = (hasIn ? Math.Abs(inAmount) : 0m) - (hasOut ? Math.Abs(outAmount) : 0m);
+        // Et negativt beløp i innkolonnen er en tilbakeført innbetaling og beholder fortegnet. I utkolonnen
+        // skriver noen banker utbetalinger med minus og andre uten, så der regnes begge deler som utbetaling.
+        var net = (hasIn ? inAmount : 0m) - (hasOut ? Math.Abs(outAmount) : 0m);
         amountOre = ToOre(net);
         return true;
     }
@@ -823,13 +848,13 @@ public static partial class BankStatementReader
     private static string DetectBankCsvDelimiter(string text)
     {
         // Hvis det er innledende metarader med færre kolonner, scorer vi over de første 25 radene.
+        // Færrest rader med ødelagt sitering går først, så en fil med et ulukket anførselstegn gir riktig feilmelding.
         var best = ";";
-        var bestScore = (MaxCols: 0, MultiColRows: 0, Priority: 0);
+        var bestScore = (BrokenRows: int.MaxValue, MaxCols: 0, MultiColRows: 0);
 
-        for (var p = 0; p < CandidateDelimiters.Length; p++)
+        foreach (var candidate in CandidateDelimiters)
         {
-            var candidate = CandidateDelimiters[p];
-            var rows = ReadCsvRows(text, candidate, maxRows: 25);
+            var (rows, brokenRows) = ReadCsvRows(text, candidate, maxRows: 25);
             if (rows.Count == 0)
             {
                 continue;
@@ -842,9 +867,11 @@ public static partial class BankStatementReader
             }
 
             var multiColRows = rows.Count(r => r.Values.Length == maxCols);
-            var score = (MaxCols: maxCols, MultiColRows: multiColRows, Priority: -p);
-            if (score.MultiColRows > bestScore.MultiColRows
-                || (score.MultiColRows == bestScore.MultiColRows && score.MaxCols > bestScore.MaxCols))
+            var score = (BrokenRows: brokenRows, MaxCols: maxCols, MultiColRows: multiColRows);
+            if (score.BrokenRows < bestScore.BrokenRows
+                || (score.BrokenRows == bestScore.BrokenRows
+                    && (score.MultiColRows > bestScore.MultiColRows
+                        || (score.MultiColRows == bestScore.MultiColRows && score.MaxCols > bestScore.MaxCols))))
             {
                 best = candidate;
                 bestScore = score;
@@ -854,7 +881,11 @@ public static partial class BankStatementReader
         return best;
     }
 
-    private static List<(int RowNumber, string[] Values, DateOnly?[]? Dates, decimal?[]? Numbers)> ReadCsvRows(
+    /// <summary>
+    /// Leser ikke-tomme rader. Uten <paramref name="maxRows"/> avvises filen ved ødelagt sitering, siden et ulukket
+    /// anførselstegn kan sluke de neste transaksjonene. Med <paramref name="maxRows"/> telles slike rader bare.
+    /// </summary>
+    private static (List<(int RowNumber, string[] Values, DateOnly?[]? Dates, decimal?[]? Numbers)> Rows, int BrokenRows) ReadCsvRows(
         string text,
         string delimiter,
         int? maxRows = null)
@@ -870,15 +901,29 @@ public static partial class BankStatementReader
         var result = new List<(int, string[], DateOnly?[]?, decimal?[]?)>();
         using var reader = CsvReader.FromText(text, options);
         var rowNumber = 0;
+        var brokenRows = 0;
         try
         {
             while ((maxRows is null || result.Count < maxRows) && reader.Read())
             {
                 rowNumber++;
                 var fields = new string[reader.FieldCount];
+                var broken = false;
                 for (var i = 0; i < fields.Length; i++)
                 {
                     fields[i] = reader.GetString(i).Trim();
+                    broken |= CsvTableReader.HasBrokenQuoting(reader.GetRawSpan(i));
+                }
+
+                if (broken)
+                {
+                    if (maxRows is null)
+                    {
+                        throw new InvalidDataException(
+                            $"Kontoutskriften har et anførselstegn som ikke er lukket riktig (rad {rowNumber}, tomme linjer ikke medregnet). Rett filen eller eksporter den på nytt, ellers kan transaksjoner falle ut.");
+                    }
+
+                    brokenRows++;
                 }
 
                 if (fields.Any(f => !string.IsNullOrWhiteSpace(f)))
@@ -896,7 +941,7 @@ public static partial class BankStatementReader
             // Ignorer ved skilletegn-gjenkjenning.
         }
 
-        return result;
+        return (result, brokenRows);
     }
 
     private static XLCellValue ReadCellValue(IXLCell cell)

@@ -88,6 +88,7 @@ public sealed class LocalAttachmentGuard(McpSettings settings, ILocalConfigStore
         if (!_policy.TryValidateAndReadFile(
                 rawPath,
                 actionVerb: "lastes opp",
+                supportedFormatsHint: "Støttede formater er PDF, PNG, JPG/JPEG og GIF.",
                 resolveExtension: ext => !string.IsNullOrEmpty(ext) && AllowedExtensions.TryGetValue(ext, out var ct) ? ct : null,
                 validateContent: (content, contentType, extension) => MatchesMagicBytes(content, contentType)
                     ? null
@@ -97,11 +98,6 @@ public sealed class LocalAttachmentGuard(McpSettings settings, ILocalConfigStore
                 out var content,
                 out error))
         {
-            if (error is not null && (error.Contains("mangler filendelse", StringComparison.Ordinal) || error.Contains("støttes ikke", StringComparison.Ordinal)))
-            {
-                error += " Støttede formater er PDF, PNG, JPG/JPEG og GIF.";
-            }
-
             return false;
         }
 
