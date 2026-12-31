@@ -38,6 +38,9 @@ public static class McpInstructions
 
         Budsjettfortegn: inntekt positiv, kostnad negativ; positivt avvik er gunstig.
         Oppgjør og reskontro: inspect_transaction og inspect_contact_ledger viser alle posteringslinjer (inkludert 1500/2400/1920), betalinger, varelinjer (når saleId oppgis) og motregning mellom salg og kjøp på samme kontakt.
+        Bankavstemming (kun lesing):
+        - get_bank_reconciliation viser bankkontoer, banksaldo mot bokført saldo på 1920:* per valgt dato eller måned, uavstemte differanser og siste bokførte bevegelse per konto.
+        - reconcile_bank_statement leser en lokal kontoutskrift (.csv eller .xlsx fra nettbanken), finner uførete banktransaksjoner mot valgt 1920:*-konto og foreslår match mot åpne salgsfakturaer, salg og kjøp. Betalinger føres aldri automatisk.
         """;
 }
 
