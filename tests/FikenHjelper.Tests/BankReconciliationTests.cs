@@ -91,7 +91,7 @@ public sealed class BankReconciliationTests : IDisposable
             ])
         };
 
-        var report = BankReconciliationBuilder.Build(asOf, bankAccounts, bankBalances, accountBalances, journalEntries);
+        var report = BankReconciliationBuilder.Build(asOf, bankAccounts, bankBalances, accountBalances, journalEntries, new DateOnly(2026, 1, 1));
 
         Assert.Equal(5, report.Accounts.Count);
         Assert.Equal(2, report.ReconciledCount); // 1920:10001 + 1920:10004 (eldre banksaldo)

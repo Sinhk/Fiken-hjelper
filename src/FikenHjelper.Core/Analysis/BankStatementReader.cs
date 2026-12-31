@@ -868,10 +868,7 @@ public static partial class BankStatementReader
 
             var multiColRows = rows.Count(r => r.Values.Length == maxCols);
             var score = (BrokenRows: brokenRows, MaxCols: maxCols, MultiColRows: multiColRows);
-            if (score.BrokenRows < bestScore.BrokenRows
-                || (score.BrokenRows == bestScore.BrokenRows
-                    && (score.MultiColRows > bestScore.MultiColRows
-                        || (score.MultiColRows == bestScore.MultiColRows && score.MaxCols > bestScore.MaxCols))))
+            if (IsBetter(score, bestScore))
             {
                 best = candidate;
                 bestScore = score;
@@ -879,6 +876,43 @@ public static partial class BankStatementReader
         }
 
         return best;
+
+        static bool IsBetter(
+            (int BrokenRows, int MaxCols, int MultiColRows) score,
+            (int BrokenRows, int MaxCols, int MultiColRows) best)
+        {
+            if (score.BrokenRows != best.BrokenRows)
+            {
+                return score.BrokenRows < best.BrokenRows;
+            }
+
+            // Et ulukket anførselstegn sluker rader, så da sier antall kolonner mer enn antall rader.
+            return score.BrokenRows > 0
+                ? (score.MaxCols, score.MultiColRows).CompareTo((best.MaxCols, best.MultiColRows)) > 0
+                : (score.MultiColRows, score.MaxCols).CompareTo((best.MultiColRows, best.MaxCols)) > 0;
+        }
+    }
+
+    /// <summary>
+    /// Om et uquotet felt har et anførselstegn rett etter et annet mulig skilletegn, som «00;"Tekst» når en
+    /// semikolon-fil leses med komma. Det tyder på at filen leses med feil skilletegn.
+    /// </summary>
+    private static bool HasQuoteAfterOtherDelimiter(ReadOnlySpan<byte> raw, char delimiter)
+    {
+        if (raw.IsEmpty || raw[0] == (byte)'"')
+        {
+            return false;
+        }
+
+        foreach (var other in CandidateDelimiters)
+        {
+            if (other[0] != delimiter && raw.IndexOf([(byte)other[0], (byte)'"']) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -912,7 +946,8 @@ public static partial class BankStatementReader
                 for (var i = 0; i < fields.Length; i++)
                 {
                     fields[i] = reader.GetString(i).Trim();
-                    broken |= CsvTableReader.HasBrokenQuoting(reader.GetRawSpan(i));
+                    broken |= CsvTableReader.HasBrokenQuoting(reader.GetRawSpan(i))
+                        || (maxRows is not null && HasQuoteAfterOtherDelimiter(reader.GetRawSpan(i), delimiter[0]));
                 }
 
                 if (broken)

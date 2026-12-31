@@ -121,6 +121,47 @@ public sealed class BankReconciliationRegressionTests : IDisposable
         Assert.Equal(2000m, report.TotalDifferenceKr);
     }
 
+    [Theory]
+    [InlineData("2026-05-31")] // Bevegelsen 10.06 kan ha skjult en differanse per 31.05
+    [InlineData("2026-06-20")] // Nyere enn valgt dato
+    public void Builder_DoesNotCallEqualBalancesFromDifferentDatesReconciled(string bankDate)
+    {
+        var report = BuildReport(bankDate, "2026-06-10", ledgerBalance: 1000000);
+
+        Assert.Equal(BankReconciliationBuilder.StatusDifferentBalanceDate, Assert.Single(report.Accounts).Status);
+        Assert.Equal(0, report.ReconciledCount);
+        Assert.Equal(1, report.DifferentBalanceDateCount);
+        Assert.Contains(report.Warnings, w => w.Contains("annen dato"));
+    }
+
+    [Theory]
+    [InlineData("2026-01-01", 800000, BankReconciliationBuilder.StatusDiscrepancy)]
+    [InlineData("2026-01-01", 1000000, BankReconciliationBuilder.StatusReconciledStaleBalance)]
+    [InlineData("2026-06-01", 800000, BankReconciliationBuilder.StatusDifferentBalanceDate)] // Dekker ikke tiden siden 31.05
+    [InlineData("2026-06-01", 1000000, BankReconciliationBuilder.StatusDifferentBalanceDate)]
+    public void Builder_ComparesQuietAccountOnlyWhenPostingsCoverThePeriod(string postingsFrom, long ledgerBalance, string expected)
+    {
+        var report = BuildReport("2026-05-31", movementDate: null, ledgerBalance, DateOnly.Parse(postingsFrom, CultureInfo.InvariantCulture));
+
+        Assert.Equal(expected, Assert.Single(report.Accounts).Status);
+    }
+
+    [Theory]
+    [InlineData("2025-03-31", "differanse")] // Forrige år hentes også, så perioden er dekket
+    [InlineData("2024-12-31", "ulik_saldodato")]
+    public async Task Tool_KnowsWhichPeriodPostingsCoverForQuietAccount(string bankDate, string expected)
+    {
+        _api.Get("companies/test-as/bankAccounts", OneBankAccount)
+            .Get("companies/test-as/bankBalances", $$"""[{"source":"BANK","bankAccountId":1,"bankAccountCode":"1920:10001","date":"{{bankDate}}","amount":1000000}]""")
+            .Get("companies/test-as/accountBalances", """[{"code":"1920:10001","name":"Driftskonto","balance":800000}]""")
+            .Get("companies/test-as/journalEntries", "[]");
+
+        var result = await CreateTools().GetBankReconciliation(date: "2026-06-15", ct: TestContext.Current.CancellationToken);
+        var json = JsonSerializer.SerializeToElement(result, ToolSupport.JsonOptions);
+
+        Assert.Equal(expected, json.GetProperty("accounts")[0].GetProperty("status").GetString());
+    }
+
     // ---------- Lesing av kontoutskrift ----------
 
     [Theory]
@@ -139,6 +180,26 @@ public sealed class BankReconciliationRegressionTests : IDisposable
 
         Assert.Contains("anførselstegn", ex.Message);
         Assert.Contains($"rad {brokenRow + 1}", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("Dato;Beløp;Tekst")]
+    [InlineData("Dato, bokført;Beløp;Tekst")]
+    public void Reader_RejectsUnclosedQuoteInFileWithoutOtherQuotes(string header)
+    {
+        var ex = Assert.Throws<InvalidDataException>(() => ReadCsv(
+            header + "\n10.05.2026;100,00;A\n11.05.2026;200,00;\"Ulukket\n12.05.2026;300,00;C\n13.05.2026;400,00;D\n14.05.2026;500,00;E\n"));
+
+        Assert.Contains("anførselstegn", ex.Message);
+        Assert.Contains("rad 3", ex.Message);
+    }
+
+    [Fact]
+    public void Reader_KeepsDelimiterWhenTextHasQuoteAfterComma()
+    {
+        var parsed = ReadCsv("Dato;Tekst;Beløp\n10.05.2026;Kiosk,\"Leir\";100,00\n11.05.2026;Leie;-50,00\n");
+
+        Assert.Equal([10000L, -5000L], parsed.Transactions.Select(t => t.AmountOre));
     }
 
     [Fact]
@@ -342,13 +403,15 @@ public sealed class BankReconciliationRegressionTests : IDisposable
     private static FikenJournalEntry Entry(int id, string date, long amount, string description = "Kontingent") =>
         new(id, id, "Salg", id, description, date, [new FikenJournalEntryLine(amount, Account, null, null)]);
 
-    private static BankReconciliationReport BuildReport(string bankDate, string movementDate) =>
+    private static BankReconciliationReport BuildReport(
+        string bankDate, string? movementDate, long ledgerBalance = 800000, DateOnly? postingsFrom = null) =>
         BankReconciliationBuilder.Build(
             new DateOnly(2026, 6, 15),
             [new FikenBankAccount(1, "Driftskonto", Account, "90001234567", "normal", false)],
             [new FikenBankBalance("BANK", 1, Account, bankDate, 1000000)],
-            [new FikenAccountBalance(Account, "Driftskonto", 800000)],
-            [Entry(1, movementDate, -200000)]);
+            [new FikenAccountBalance(Account, "Driftskonto", ledgerBalance)],
+            movementDate is null ? [] : [Entry(1, movementDate, -200000)],
+            postingsFrom);
 
     private static List<string> Warnings(JsonElement json) =>
         json.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).ToList();
@@ -366,10 +429,17 @@ public sealed class BankReconciliationRegressionTests : IDisposable
             .Get("companies/test-as/sales", "[]")
             .Get("companies/test-as/purchases", "[]");
 
+        var result = await CreateTools().ReconcileBankStatement(path, accountCode, name, ct: TestContext.Current.CancellationToken);
+        Assert.All(_api.Calls, c => Assert.Equal(HttpMethod.Get, c.Method));
+        return JsonSerializer.SerializeToElement(result, ToolSupport.JsonOptions);
+    }
+
+    private BankTools CreateTools()
+    {
         var store = _api.CreateStore();
         var client = _api.CreateClient(store);
         var cache = new FikenDataCache(_time);
-        var tools = new BankTools(
+        return new BankTools(
             new BudgetReportService(client, new JsonBudgetStore(_api.DataDirectory), store, cache),
             new FikenContextService(store, client, cache),
             new FikenLookups(client, client, cache),
@@ -377,9 +447,5 @@ public sealed class BankReconciliationRegressionTests : IDisposable
             client,
             new LocalBankStatementGuard(new McpSettings(), store),
             _time);
-
-        var result = await tools.ReconcileBankStatement(path, accountCode, name, ct: TestContext.Current.CancellationToken);
-        Assert.All(_api.Calls, c => Assert.Equal(HttpMethod.Get, c.Method));
-        return JsonSerializer.SerializeToElement(result, ToolSupport.JsonOptions);
     }
 }

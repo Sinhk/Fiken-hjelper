@@ -52,18 +52,23 @@ public static class BankReconciliationBuilder
     public const string StatusReconciledStaleBalance = "avstemt_eldre_banksaldo";
     public const string StatusDiscrepancy = "differanse";
     /// <summary>
-    /// Saldoene er ulike, men gjelder forskjellige datoer, så forskjellen kan skyldes bevegelser i mellomtiden.
+    /// Saldoene gjelder forskjellige datoer og kan ikke sammenlignes, siden det kan ha vært bevegelser i mellomtiden.
     /// </summary>
     public const string StatusDifferentBalanceDate = "ulik_saldodato";
     public const string StatusMissingBankBalance = "mangler_banksaldo";
     public const string StatusMissingLedgerBalance = "mangler_bokfort_saldo";
 
+    /// <param name="journalEntriesFrom">
+    /// Første dato <paramref name="journalEntries"/> dekker. Trengs for å vite at en konto uten bevegelser
+    /// faktisk har stått stille siden en eldre banksaldo.
+    /// </param>
     public static BankReconciliationReport Build(
         DateOnly asOfDate,
         IReadOnlyList<FikenBankAccount> bankAccounts,
         IReadOnlyList<FikenBankBalance> bankBalances,
         IReadOnlyList<FikenAccountBalance> accountBalances,
-        IReadOnlyList<FikenJournalEntry> journalEntries)
+        IReadOnlyList<FikenJournalEntry> journalEntries,
+        DateOnly? journalEntriesFrom = null)
     {
         ArgumentNullException.ThrowIfNull(bankAccounts);
         ArgumentNullException.ThrowIfNull(bankBalances);
@@ -115,6 +120,7 @@ public static class BankReconciliationBuilder
                 selectedBankBalance,
                 ledgerBalance,
                 lastMovement,
+                journalEntriesFrom,
                 extraNote: null));
         }
 
@@ -153,6 +159,7 @@ public static class BankReconciliationBuilder
                 selectedBankBalance,
                 ledgerBalance,
                 lastMovement,
+                journalEntriesFrom,
                 extraNote: "Kontoen ligger ikke blant aktive bankkontoer i Fiken (kan være avsluttet eller opprettet uten bankkonto-kobling)."));
         }
 
@@ -210,6 +217,7 @@ public static class BankReconciliationBuilder
         FikenBankBalance? bankBalance,
         FikenAccountBalance? ledgerBalance,
         BankMovementSummary? lastMovement,
+        DateOnly? journalEntriesFrom,
         string? extraNote)
     {
         var notes = new List<string>();
@@ -228,10 +236,12 @@ public static class BankReconciliationBuilder
         {
             bankBalanceMatchesDate = bbDate == asOfDate;
 
-            // En eldre banksaldo kan likevel sammenlignes når siste bokførte bevegelse ikke er nyere enn den:
-            // da var bokført saldo den samme på banksaldoens dato.
-            balancesComparable = bbDate == asOfDate
-                || (bbDate < asOfDate && lastMovement is not null && TryParseIsoDate(lastMovement.Date, out var lastDate) && lastDate <= bbDate);
+            // En eldre banksaldo kan likevel sammenlignes når ingenting er bokført etter den: da var bokført
+            // saldo den samme på banksaldoens dato. Uten bevegelser må posteringene dekke hele tiden siden da.
+            var noMovementSince = lastMovement is null
+                ? journalEntriesFrom <= bbDate
+                : TryParseIsoDate(lastMovement.Date, out var lastDate) && lastDate <= bbDate;
+            balancesComparable = bbDate == asOfDate || (bbDate < asOfDate && noMovementSince);
             if (bbDate < asOfDate)
             {
                 notes.Add($"Banksaldoen i Fiken er fra {bbDate:yyyy-MM-dd} (eldre enn valgt dato {asOfDate:yyyy-MM-dd}).");
@@ -255,14 +265,17 @@ public static class BankReconciliationBuilder
                 ? "Bankkontoen mangler regnskapskonto (accountCode) i Fiken."
                 : $"Konto {accountCode} ga ingen saldo fra /accountBalances per {asOfDate:yyyy-MM-dd}.");
         }
+        else if (!balancesComparable)
+        {
+            // Også like saldoer kan skjule en differanse når de gjelder forskjellige datoer.
+            status = StatusDifferentBalanceDate;
+            notes.Add(diffOre == 0
+                ? $"Saldoene er like, men gjelder forskjellige datoer, så det bekrefter ikke at kontoen er avstemt. Kontroller per {bankBalance!.Date}."
+                : $"Forskjellen på {diffOre!.Value / 100m:0.00} kr kan skyldes bevegelser mellom de to datoene. Kontroller per {bankBalance!.Date} for å avstemme.");
+        }
         else if (diffOre == 0)
         {
             status = bankBalanceMatchesDate == false ? StatusReconciledStaleBalance : StatusReconciled;
-        }
-        else if (!balancesComparable)
-        {
-            status = StatusDifferentBalanceDate;
-            notes.Add($"Forskjellen på {diffOre!.Value / 100m:0.00} kr kan skyldes bevegelser mellom de to datoene. Kontroller per {bankBalance!.Date} for å avstemme.");
         }
         else
         {

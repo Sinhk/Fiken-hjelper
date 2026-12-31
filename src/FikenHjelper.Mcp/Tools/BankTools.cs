@@ -51,6 +51,8 @@ public sealed class BankTools(
         var journalEntries = new List<FikenJournalEntry>(
             await reports.GetJournalEntriesAsync(slug, asOfDate.Year, refresh: refresh, ct));
 
+        var journalEntriesFrom = new DateOnly(asOfDate.Year, 1, 1);
+
         // Hvis noen aktive bankkontoer ikke har bokførte bevegelser i dette året (f.eks. i januar eller sparekonto),
         // hent forrige år i tillegg så siste bokførte bevegelse likevel vises.
         var initialReport = BankReconciliationBuilder.Build(asOfDate, bankAccounts, bankBalances, accountBalances, journalEntries);
@@ -59,9 +61,10 @@ public sealed class BankTools(
         {
             var prevYearEntries = await reports.GetJournalEntriesAsync(slug, asOfDate.Year - 1, refresh: refresh, ct);
             journalEntries.AddRange(prevYearEntries);
+            journalEntriesFrom = journalEntriesFrom.AddYears(-1);
         }
 
-        var report = BankReconciliationBuilder.Build(asOfDate, bankAccounts, bankBalances, accountBalances, journalEntries);
+        var report = BankReconciliationBuilder.Build(asOfDate, bankAccounts, bankBalances, accountBalances, journalEntries, journalEntriesFrom);
 
         return new
         {
