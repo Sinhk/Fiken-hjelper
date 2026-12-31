@@ -11,6 +11,8 @@
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.1" />
     <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.1" />
+    <!-- Aspire henter 18.1.0, som er sårbar (GHSA-r5w3-c3gf-w53h). Kan fjernes når Aspire krever 18.1.2 eller nyere. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
 </Project>

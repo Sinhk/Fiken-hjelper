@@ -283,7 +283,7 @@ public static class QualityCheckRules
     /// Kobler hver faktura til salget sitt: innebygd <c>sale</c> først (beriket med fullt salg fra listen hvis det finnes),
     /// ellers et unikt fakturasalg med samme KID.
     /// </summary>
-    private static List<(FikenInvoice Invoice, FikenSale? Sale)> MatchInvoicesToSales(
+    internal static List<(FikenInvoice Invoice, FikenSale? Sale)> MatchInvoicesToSales(
         IEnumerable<FikenInvoice> invoices,
         IEnumerable<FikenSale> sales)
     {

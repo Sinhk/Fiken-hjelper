@@ -113,6 +113,7 @@ public static class McpServiceRegistration
         services.AddScoped<FikenContextService>();
         services.AddScoped<WriteGuard>();
         services.AddSingleton<LocalAttachmentGuard>();
+        services.AddSingleton<LocalBankStatementGuard>();
         services.AddSingleton<PendingDraftStore>();
         services.AddSingleton<PendingInvoiceDraftStore>();
         services.AddScoped<FikenLookups>();

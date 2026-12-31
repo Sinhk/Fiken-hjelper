@@ -108,6 +108,48 @@ public sealed partial class FikenClient : IFikenClient
         return await GetAllPagesAsync<FikenBankAccount>(path, auth, ct);
     }
 
+    public async Task<IReadOnlyList<FikenBankBalance>> GetBankBalancesAsync(
+        string companySlug,
+        DateOnly? date = null,
+        CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        var auth = await ResolveAuthAsync(null, ct);
+        var path = $"companies/{Uri.EscapeDataString(companySlug)}/bankBalances";
+        if (date is { } d)
+        {
+            path += $"?date={d:yyyy-MM-dd}";
+        }
+
+        return await GetAllPagesAsync<FikenBankBalance>(path, auth, ct);
+    }
+
+    public async Task<IReadOnlyList<FikenAccountBalance>> GetAccountBalancesAsync(
+        string companySlug,
+        DateOnly date,
+        long? fromAccount = null,
+        long? toAccount = null,
+        CancellationToken ct = default)
+    {
+        ValidateSlug(companySlug);
+        var auth = await ResolveAuthAsync(null, ct);
+        var query = new List<string> { $"date={date:yyyy-MM-dd}" };
+        if (fromAccount is { } from)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(from, nameof(fromAccount));
+            query.Add($"fromAccount={from}");
+        }
+
+        if (toAccount is { } to)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(to, nameof(toAccount));
+            query.Add($"toAccount={to}");
+        }
+
+        var path = $"companies/{Uri.EscapeDataString(companySlug)}/accountBalances?{string.Join('&', query)}";
+        return await GetAllPagesAsync<FikenAccountBalance>(path, auth, ct);
+    }
+
     public async Task<IReadOnlyList<FikenInvoiceDraftSummary>> GetInvoiceDraftsAsync(
         string companySlug,
         CancellationToken ct = default)

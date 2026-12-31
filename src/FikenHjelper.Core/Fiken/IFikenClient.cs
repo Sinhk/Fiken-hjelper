@@ -30,6 +30,20 @@ public interface IFikenClient
         CancellationToken ct = default,
         string? apiTokenOverride = null);
 
+    /// <summary>Henter banksaldoer fra <c>GET /bankBalances</c>, eventuelt per en bestemt dato.</summary>
+    Task<IReadOnlyList<FikenBankBalance>> GetBankBalancesAsync(
+        string companySlug,
+        DateOnly? date = null,
+        CancellationToken ct = default);
+
+    /// <summary>Henter bokførte kontosaldoer per dato fra <c>GET /accountBalances</c>, eventuelt avgrenset til kontointervall.</summary>
+    Task<IReadOnlyList<FikenAccountBalance>> GetAccountBalancesAsync(
+        string companySlug,
+        DateOnly date,
+        long? fromAccount = null,
+        long? toAccount = null,
+        CancellationToken ct = default);
+
     Task<IReadOnlyList<FikenInvoiceDraftSummary>> GetInvoiceDraftsAsync(
         string companySlug,
         CancellationToken ct = default);
